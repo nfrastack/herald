@@ -94,6 +94,7 @@ This container automatically generates configuration to poll either from a Docke
 | ---------------------- | ------------------------------------------------------------------------------------------------------ |
 | `/logs/`               | Optional Log Path                                                                                      |
 | `/config/`             | Optional Config File Path                                                                              |
+| `/state/`              | Optional State Path (presence tracking)                                                                |
 | `/var/run/docker.sock` | (example) You must have access to a docker socket in order to utilize the Docker polling functionality |
 
 ### Environment Variables
@@ -108,12 +109,14 @@ Below are the main environment variables supported by the image, as reflected in
 | `HERALD_SETUP_TYPE` | `auto` to generate config, `manual` for custom | `auto`       |
 | `HERALD_USER`       | User to run as (`root` needed for docker.sock) | `herald`     |
 | `LOG_TYPE`          | Log to `console`, `file`, or `both` or `none`  | `console`    |
+| `LOG_FORMAT`        | Log encoding (`text`, `structured`, or `json`) | `text`       |
 | `LOG_LEVEL`         | Logging level (`info`, `verbose`, etc)         | `info`       |
 | `LOG_PATH`          | Log file directory                             | `/logs/`     |
 | `LOG_FILE`          | Log file name                                  | `herald.log` |
 | `LOG_TIMESTAMPS`    | Show timestamps in logs (`TRUE`/`FALSE`)       | `TRUE`       |
 | `CONFIG_PATH`       | Config file directory                          | `/config/`   |
 | `CONFIG_FILE`       | Config file name                               | `herald.yml` |
+| `STATE_PATH`        | State directory (presence tracking)            | `/state/`    |
 
 #### Provider Environment Variables
 
@@ -123,7 +126,7 @@ Below are the main environment variables supported by the image, as reflected in
 | `CLOUDFLARE_API_EMAIL` | Cloudflare API email        | (optional) |
 | `CLOUDFLARE_API_KEY`   | Cloudflare API key          | (optional) |
 
->> Use either `CLOUDFLARE_API_EMAIL + _KEY` together or `CLOUDFLARE_API_TOKEN` on its own.
+>> Use either `CLOUDFLARE_API_EMAIL + CLOUDFLARE_API_KEY` together or `CLOUDFLARE_API_TOKEN` on its own. `CLOUDFLARE_EMAIL` remains accepted as a legacy alias.
 
 #### Domain Environment Variables
 
@@ -131,8 +134,7 @@ Below are the main environment variables supported by the image, as reflected in
 | ---------------------------------- | -------------------------------------------------------------------------- | ------------------- |
 | `DOMAIN_01_NAME`                   | Domain name                                                                | `example.com`       |
 | `DOMAIN_01_PROVIDER`               | Provider profile to use                                                    | `cloudflare`        |
-| `DOMAIN_01_ZONE_ID`                | (optional) Zone ID for the domain                                          | `your_zone_id_here` |
-|                                    | Needed with `CLOUDFLARE_API_EMAIL` & `CLOUDFLARE_API_TOKEN`                |                     |
+| `DOMAIN_01_ZONE_ID`                | (optional) Explicit Cloudflare zone ID                                 | `your_zone_id_here` |
 | `DOMAIN_01_INPUTS`                 | Comma-separated list of inputs eg `docker,traefik`                         |                     |
 | `DOMAIN_01_OUTPUTS`                | Comma-separated list of outputs eg `cloudflare`                            | `cloudflare`        |
 | `DOMAIN_01_RECORD_PROXIED`         | Enable Cloudflare proxying                                                 | `FALSE`             |
@@ -204,6 +206,7 @@ These variables control integration with Docker, Caddy, and Traefik. Prefixes ar
 | ---------------------- | --------------------------- | --------------- |
 | `CLOUDFLARE_API_TOKEN` | Global Cloudflare API token | (optional)      |
 | `CLOUDFLARE_API_EMAIL` | Cloudflare API email        | (optional)      |
+| `CLOUDFLARE_EMAIL`      | Legacy alias for the email  | (optional)      |
 | `CLOUDFLARE_API_KEY`   | Cloudflare API key          | (optional)      |
 
 >> The EMAIL and KEY are only required if using Global API keys. It is recommended to create a scoped token.
@@ -232,4 +235,6 @@ docker exec -it herald bash
 
 ## License
 
-BSD-3-Clause. See [../LICENSE](LICENSE) for more details.
+The container image - its packaging, runtime scripts and configuration - is licensed under the MIT License.
+
+The bundled `herald` binary is licensed separately from the packaging: the Community Edition under the GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later), and the Supported Edition code (`src/supported/`) under the proprietary Nfrastack Supporter License v1 (NSLv1). See [LICENSE](../LICENSE) and [`LICENSES/`](../LICENSES).

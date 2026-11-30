@@ -1,26 +1,36 @@
-Copyright 2025 Nfrastack <https://nfrastack.com>
+# Herald Licensing
 
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are met:
+Herald is distributed under a layered licensing model. Different parts of the tree (and the container image) carry different licenses, so which license
+applies depends on which part you use:
 
-1. Redistributions of source code must retain the above copyright notice, this
-list of conditions and the following disclaimer.
+| Layer               | What it covers                                                                          | License             |
+| ------------------- | --------------------------------------------------------------------------------------- | ------------------- |
+| Core software       | `src/internal/`, `src/cmd/` — the Community edition of the `herald` binary              | AGPL-3.0-or-later   |
+| Supported features  | `src/supported/` — compiled into the full `herald` binary                                | NSLv1 (proprietary) |
+| Container packaging | `container/` — the `Containerfile`, `container/rootfs/*` scripts and configuration      | MIT                 |
 
-2. Redistributions in binary form must reproduce the above copyright notice,
-this list of conditions and the following disclaimer in the documentation
-and/or other materials provided with the distribution.
+## Community edition (AGPL-3.0-or-later)
 
-3. Neither the name of the copyright holder nor the names of its contributors
-may be used to endorse or promote products derived from this software without
-specific prior written permission.
+The entire codebase outside the `src/supported/` directory is licensed under the GNU Affero General Public License v3.0 or later.
 
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
-ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
-FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
-DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
-CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
-OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
-OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+- Full license text: [`LICENSES/AGPL-3.0-or-later.txt`](LICENSES/AGPL-3.0-or-later.txt)
+- You can build the pure Community binary with: `make build-community`
+
+## Supported edition (NSLv1 — proprietary)
+
+The code under the `src/supported/` directory is licensed under the Nfrastack Supporter License v1 (NSLv1), a proprietary commercial license.
+You may view and compile this code, but running the Supported features in production requires a valid, active license key issued by Nfrastack.
+
+- Full license text: [`LICENSES/LicenseRef-NSLv1.txt`](LICENSES/LicenseRef-NSLv1.txt) and [`src/supported/LICENSE.md`](src/supported/LICENSE.md)
+- The default build (`make build`) produces the full binary with the Supported features compiled in. A key unlocks it at runtime.
+
+## Container image (MIT packaging)
+
+The container image itself is licensed under the MIT License. See [`container/LICENSE`](container/LICENSE).
+
+The `herald` binary bundled in the image is *not* MIT licensed - it is built from the AGPL core plus the NSLv1 `src/supported/` tree (full build), or from the
+AGPL core alone (community build). See the sections above for those licenses.
+
+---
+
+Copyright © 2026 Nfrastack <hello@nfrastack.com>. All rights reserved.
