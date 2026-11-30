@@ -1,3 +1,82 @@
+## 3.0.0 2026-11-30 <code at nfrastack dot com>
+
+   ### Added
+    - add allow_missing_outputs to warn + skip domains with unknown outputs instead of exiting
+    - use nfrastack/herald as user agent for all http operations
+    - (api) state tracking to assist in detecting stale records
+    - (api) add created_at and last_modified_at state entries
+    - (api) isolate domains to their own profiles
+    - (input/docker) add api_auth_user/api_auth_pass basic auth support
+    - (input/docker) and api_header_* custom headers
+    - (input/docker) add resync_interval for periodic output resync
+    - (input/system) add new provider to collect system interface addresses
+    - (input/tailscale) support additional_domains
+    - (input/zerotier) support additional_domains
+    - (output/dns) allow blocking private ip ranges records from registering on public dns
+    - (output/dns) skip provider calls for identical records with optional reassert_interval
+    - (output/dns/cloudflare) cache zone IDs, compare before update, quiet cross type conflicts
+    - (output/dns/cloudflare) add allow_replace during reconciliation
+    - (output/dns/technitium) add provider
+    - (output/dns/digitalocean) add provider
+    - (output/dns/hetzner) add provider
+    - (output/dns/ovh) add provider
+    - (output/dns/easydns) add provider
+    - (output/dns/porkbun) add provider
+    - (output/dns/vultr) add provider
+    - (output/dns/spaceship) add provider
+    - (output/dns/linode) add provider
+    - (output/dns/gandi) add provider
+    - (output/dns/godaddy) add provider
+    - (output/dns/azure) add provider
+    - (output/dns/google) add provider
+    - (output/dns/rfc2136) add provider
+    - (output/dns/route53) add provider
+    - (output/dns/external) add provider
+    - (output/file/*) add created_at and last_modified_at state comment entries
+    - (output/remote) add mTLS support
+
+   ### Changed
+    - config rejects unknown fields at startup
+    - constant format strings
+    - rework repository layout
+    - properly parse ipv6 addresses
+    - structured logging
+    - fix --dry-run from ever writing
+    - stop supporting tls<1.2
+    - (api) add shareable_writes capability to write to whole zone
+    - (api) gracefully stop server and flush states on shutdown
+    - (api) scope client uploads to allowed domains
+    - (api) scope clients to allowed hostnames
+    - (api) remove unused remote action payload type
+    - (api) reject malformed uploads and remove unreachable removal branch
+    - (api) sync file outputs after API removals
+    - (container) fix accepting CLOUDFLARE_API_EMAIL for Global API Key authentication
+    - (config) accept documented domain provider and log_level fields
+    - (config) allow skip_domain_validation and remove dead validators
+    - (config) allow log_timestamps from includes
+    - (config, input/zerotier) remove write-never domain config store
+    - (config) remove dead secret-expansion helpers and config merger
+    - (domain, output) remove dormant routing paths and unused provider registry
+    - (input/*) avoid unneccessary rewrites of records if in known state
+    - (input/docker) reconnect event stream with backoff instead of dying on first error
+    - (input/docker) remove records for destroyed containers from cached entries when inspection fails
+    - (input/docker) widen event filter to create/restart/unpause/pause/kill/destroy
+    - (input/zerotier) remove meaningless error return from DNS update path
+    - (output) remove uncalled global sync that wiped other sources' changes
+    - (output) clear only synced profiles on change tracking
+    - (output/dns) rework provider format
+    - (output/dns) skip unchanged records on the primary write path
+    - (output/dns) validate provider credentials at startup
+    - (output/dns/cloudflare) honor per domain zone_id values skipping cf zone discovery
+    - (output/dns/cloudflare) restore api tokens and global api concurrently
+    - (output/dns/cloudflare) refactor provider
+    - (output/dns/powerdns) refactor provider
+    - (output/file) write API-uploaded records to hosts output
+    - (output/file) fix hosts record map data race
+    - (output/zone) seperate manual from managed records
+    - (output/zone) only write zone files when actual record change
+
+
 ## 2.3.4 2026-01-19 <code at nfrastack dot com>
 
    ### Changed
