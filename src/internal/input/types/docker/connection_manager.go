@@ -138,6 +138,7 @@ func (sc *SharedConnection) buildEventFilters() dfilters.Args {
 	f.Add("event", "stop")
 	f.Add("event", "pause")
 	f.Add("event", "die")
+	f.Add("event", "died")
 	f.Add("event", "kill")
 	f.Add("event", "destroy")
 

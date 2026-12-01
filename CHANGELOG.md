@@ -3,6 +3,7 @@
    ### Added
     - add anonymous usage stats
     - add version check
+    - (input/docker) add poll_interval polling as backstop for no events
 
 
 ## 3.0.0 2026-11-30 <code at nfrastack dot com>

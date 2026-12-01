@@ -84,6 +84,8 @@ type DockerProvider struct {
 	removalCacheMutex  sync.Mutex
 	recordsMu          sync.Mutex
 	containerRecords   map[string][]DNSEntry
+	seenMu             sync.Mutex
+	pollInterval       time.Duration
 	watchdogMu         sync.Mutex
 	lastProbe          time.Time
 	warnedSilence      bool
@@ -395,6 +397,15 @@ func NewProviderFromStructured(options map[string]any, outputWriter domain.Outpu
 		Name:               "docker",
 	})
 
+	pollInterval := time.Duration(0)
+	if v, ok := stringOptions["poll_interval"]; ok && v != "" {
+		if d, err := time.ParseDuration(v); err == nil {
+			pollInterval = d
+		} else if n, err := strconv.Atoi(v); err == nil {
+			pollInterval = time.Duration(n) * time.Second
+		}
+	}
+
 	profileName = stringOptions["name"]
 	if profileName == "" {
 		profileName = stringOptions["profile_name"]
@@ -493,6 +504,7 @@ func NewProviderFromStructured(options map[string]any, outputWriter domain.Outpu
 		logger:           scopedLogger,
 		removalCache:     make(map[string]time.Time),
 		containerRecords: make(map[string][]DNSEntry),
+		pollInterval:     pollInterval,
 		outputWriter:     outputWriter,
 		outputSyncer:     outputSyncer,
 	}
@@ -725,6 +737,11 @@ func (p *DockerProvider) StartPolling() error {
 
 	go p.watchdogLoop()
 
+	if p.pollInterval > 0 {
+		p.logger.With("action", "provider.poll").Debug("periodic container polling every %v", p.pollInterval)
+		go p.pollLoop()
+	}
+
 	if p.config.ProcessExisting {
 		p.logger.With("action", "sync.start").Verbose("existing containers and services")
 		go p.processRunningContainers(context.Background())
@@ -837,6 +854,51 @@ func (p *DockerProvider) reconcilePresence() {
 	}
 }
 
+func (p *DockerProvider) pollLoop() {
+	ticker := time.NewTicker(p.pollInterval)
+	defer ticker.Stop()
+	for p.running {
+		<-ticker.C
+		if !p.running {
+			return
+		}
+		p.pollContainers()
+	}
+}
+
+func (p *DockerProvider) pollContainers() {
+	containers, err := p.client.ContainerList(context.Background(), dcontainer.ListOptions{})
+	if err != nil {
+		p.logger.With("action", "provider.poll").Debug("periodic container list failed: %v", err)
+		return
+	}
+	current := make(map[string]struct{}, len(containers))
+	var added, gone []string
+	p.seenMu.Lock()
+	for _, container := range containers {
+		current[container.ID] = struct{}{}
+		if _, seen := p.lastContainerIDs[container.ID]; !seen {
+			p.lastContainerIDs[container.ID] = true
+			added = append(added, container.ID)
+		}
+	}
+	for id := range p.lastContainerIDs {
+		if _, ok := current[id]; !ok {
+			delete(p.lastContainerIDs, id)
+			gone = append(gone, id)
+		}
+	}
+	p.seenMu.Unlock()
+	for _, id := range added {
+		p.processContainer(context.Background(), id)
+	}
+	if p.recordRemoveOnStop {
+		for _, id := range gone {
+			p.removeContainerRecords(id)
+		}
+	}
+}
+
 func (p *DockerProvider) handleContainerEvent(ctx context.Context, event events.Message) {
 	if event.Type != "container" {
 		return
@@ -856,7 +918,7 @@ func (p *DockerProvider) handleContainerEvent(ctx context.Context, event events.
 	case "create", "start", "restart", "unpause":
 		p.logger.With("action", "record.create", "container", containerName).With("id", shortID(event.Actor.ID)).Info("started: %s (%s), processing DNS records for this container only", containerName, shortID(event.Actor.ID))
 		p.processSpecificContainer(event.Actor.ID)
-	case "stop", "pause", "die", "kill", "destroy":
+	case "stop", "pause", "die", "died", "kill", "destroy":
 		p.removalCacheMutex.Lock()
 		if lastRemoval, found := p.removalCache[containerID]; found && time.Since(lastRemoval) < 5*time.Second {
 			p.logger.With("action", "sync.skip", "container", containerName).With("id", shortID(event.Actor.ID)).Trace("duplicate removal event for container %s (%s)", containerName, shortID(event.Actor.ID))
@@ -1017,6 +1079,9 @@ func (p *DockerProvider) processRunningContainers(ctx context.Context) {
 				}
 				processedCount++
 				processedIDs[container.ID] = struct{}{}
+				p.seenMu.Lock()
+				p.lastContainerIDs[container.ID] = true
+				p.seenMu.Unlock()
 				p.processContainer(ctx, container.ID)
 			}
 		}
