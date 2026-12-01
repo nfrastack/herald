@@ -34,9 +34,11 @@ build-release:
 build-all:
 	cd $(SRC_DIR) && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $(GO) build -trimpath -mod=mod -ldflags "$(LDFLAGS) $(BUILD_FLAGS)" -o ../$(BINARY_NAME)_x86_64 $(BUILD_DIR)
 	cd $(SRC_DIR) && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 $(GO) build -trimpath -mod=mod -ldflags "$(LDFLAGS) $(BUILD_FLAGS)" -o ../$(BINARY_NAME)_aarch64 $(BUILD_DIR)
+	cd $(SRC_DIR) && CGO_ENABLED=0 GOOS=openbsd GOARCH=amd64 $(GO) build -trimpath -mod=mod -ldflags "$(LDFLAGS) $(BUILD_FLAGS)" -o ../$(BINARY_NAME)_openbsd_amd64 $(BUILD_DIR)
+	cd $(SRC_DIR) && CGO_ENABLED=0 GOOS=openbsd GOARCH=arm64 $(GO) build -trimpath -mod=mod -ldflags "$(LDFLAGS) $(BUILD_FLAGS)" -o ../$(BINARY_NAME)_openbsd_arm64 $(BUILD_DIR)
 
 clean:
-	rm -f $(BINARY_NAME) $(BINARY_NAME)_x86_64 $(BINARY_NAME)_aarch64
+	rm -f $(BINARY_NAME) $(BINARY_NAME)_x86_64 $(BINARY_NAME)_aarch64 $(BINARY_NAME)_openbsd_amd64 $(BINARY_NAME)_openbsd_arm64
 
 HERALD_TEST_DIR ?= ../herald-test
 
