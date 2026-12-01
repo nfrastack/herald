@@ -13,6 +13,7 @@ import (
 
 	"github.com/nfrastack/herald/internal/config"
 	"github.com/nfrastack/herald/internal/license"
+	auditsupport "github.com/nfrastack/herald/supported/audit"
 	revlicense "github.com/nfrastack/herald/supported/license"
 	scopesupport "github.com/nfrastack/herald/supported/scope"
 )
@@ -106,4 +107,8 @@ func setupLicenseWatch(cfg *config.ConfigFile) {
 
 func setupScopeEnforcement(cfg *config.ConfigFile) {
 	scopesupport.Setup(cfg)
+}
+
+func setupAuditLog(cfg *config.ConfigFile) {
+	auditsupport.Setup(cfg)
 }

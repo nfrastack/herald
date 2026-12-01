@@ -5,6 +5,7 @@
 package output
 
 import (
+	"github.com/nfrastack/herald/internal/audit"
 	"github.com/nfrastack/herald/internal/log"
 	"github.com/nfrastack/herald/internal/stats"
 
@@ -47,6 +48,15 @@ func (om *OutputManager) WriteRecordToOutputs(allowedOutputs []string, domain, h
 
 	if writtenCount > 0 {
 		mgrLog.With("action", "output.write").Debug("to %d output profiles", writtenCount)
+	}
+
+	if writtenCount > 0 || len(errors) > 0 {
+		audit.Record(audit.Entry{
+			Actor: source, Action: "write",
+			Domain: domain, Hostname: hostname, RecordType: recordType,
+			Target: target, TTL: ttl, Outputs: allowedOutputs,
+			Error: strings.Join(errors, "; "),
+		})
 	}
 
 	return nil
@@ -98,6 +108,14 @@ func (om *OutputManager) RemoveRecordFromOutputs(allowedOutputs []string, domain
 
 	if len(errors) > 0 {
 		return fmt.Errorf("failed to remove from %d output profiles: %s", len(errors), strings.Join(errors, "; "))
+	}
+
+	if removedCount > 0 {
+		audit.Record(audit.Entry{
+			Actor: source, Action: "remove",
+			Domain: domain, Hostname: hostname, RecordType: recordType,
+			Outputs: allowedOutputs,
+		})
 	}
 
 	return nil

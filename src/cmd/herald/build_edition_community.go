@@ -43,6 +43,8 @@ func startEditionBackgroundServices() {}
 
 func setupLicenseWatch(_ *config.ConfigFile) {}
 
+func setupAuditLog(_ *config.ConfigFile) {}
+
 func setupScopeEnforcement(cfg *config.ConfigFile) {
 	if cfg == nil {
 		return

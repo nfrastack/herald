@@ -133,6 +133,7 @@ func wireLicense(cfg *config.ConfigFile) {
 	startEditionBackgroundServices()
 	setupLicenseWatch(cfg)
 	setupScopeEnforcement(cfg)
+	setupAuditLog(cfg)
 }
 
 func main() {
