@@ -57,6 +57,15 @@ inputs:
           - key: traefik.proxy.visibility
             value: internal
 
+  # Podman input (Docker compatible API with polling discovery(
+  podman_local:
+    type: podman
+    # api_url: unix:///run/podman/podman.sock
+    # poll_interval: 30s
+    expose_containers: true
+    process_existing: true
+    record_remove_on_stop: true
+
   # Host's own addresses (dynamic DNS for this machine)
   sys_pub:
     type: system

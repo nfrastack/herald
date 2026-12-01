@@ -4,6 +4,7 @@
     - add anonymous usage stats
     - add version check
     - (input/docker) add poll_interval polling as backstop for no events
+    - (input) add podman input type with polling discovery
 
 
 ## 3.0.0 2026-11-30 <code at nfrastack dot com>
