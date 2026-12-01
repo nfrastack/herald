@@ -13,6 +13,15 @@ general:
 # state_dir: /var/lib/herald
 # stale_after: 720h
 
+# Anonymous usage stats (OFF by default)
+# stats:
+  # enabled: false            # HERALD_STATS_ENABLED=true also enables
+  # frequency: daily          # hourly|daily|weekly|monthly|never (every report is also saved to <state_dir>/stats as .nfrastat)
+
+# Update checks (ON daily by default)
+# check_new_version:
+  # enabled: true             # HERALD_CHECK_NEW_VERSION=false opts out
+
 
 # Supporter license (optional)  Also read from HERALD_LICENSE, ./herald.lic, or /etc/herald.lic.
 # Values accept an inline string, file:// path, env:// indirection,  or base64 encoded string

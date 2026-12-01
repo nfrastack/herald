@@ -38,7 +38,6 @@ func reportLicenseVerdict(_ bool) {}
 
 func maybePrintLicenseWarning(_ bool) {}
 
-
 func startEditionBackgroundServices() {}
 
 func setupLicenseWatch(_ *config.ConfigFile) {}

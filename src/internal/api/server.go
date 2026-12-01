@@ -808,7 +808,7 @@ func StartAPIServer(apiConfig *config.APIConfig) error {
 				InternalOutput: profile.InternalOutput,
 				SourceOutputs:  profile.SourceOutputs,
 				Domains:        expandSecretList(profile.Domains),
-				}
+			}
 
 			server.logger.With("action", "client.connect").Debug("profile: %s -> %s (token: %s)", clientID, profile.OutputProfile, util.MaskSensitiveValue(token))
 		}

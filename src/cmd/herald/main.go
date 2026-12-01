@@ -15,6 +15,7 @@ import (
 	"github.com/nfrastack/herald/internal/log"
 	"github.com/nfrastack/herald/internal/output"
 	"github.com/nfrastack/herald/internal/state"
+	"github.com/nfrastack/herald/internal/stats"
 	"github.com/nfrastack/herald/internal/util"
 
 	"github.com/nfrastack/herald/internal/output/types/dns"
@@ -35,6 +36,7 @@ import (
 
 var (
 	licenseCfg *config.ConfigFile
+	statsMgr   *stats.Manager
 
 	Version = "development"
 
@@ -149,14 +151,14 @@ func main() {
 	resolveDevVersion()
 
 	if *showVersion {
-		fmt.Println(versionString(true))
-		fmt.Printf("build:   %s\n", buildEdition)
-		fmt.Printf("mode:    %s\n", runtimeMode())
-		if note := runtimeNote(); note != "" {
-			fmt.Printf("note:    %s\n", note)
-		}
-		fmt.Printf("license: %s\n", licenseLabel())
+		printVersionBlock()
 		os.Exit(0)
+	}
+
+	if flag.NArg() > 0 && flag.Arg(0) == "version" {
+		licenseCfg = bestEffortLicenseConfig()
+		wireLicense(licenseCfg)
+		os.Exit(cmdVersion(flag.Args()[1:]))
 	}
 
 	if flag.NArg() > 0 && flag.Arg(0) == "license" {
@@ -248,6 +250,15 @@ func main() {
 	config.GlobalConfig = *cfg
 
 	wireLicense(cfg)
+
+	statsMgr = stats.NewManager(statsSettings(cfg), cfg.ResolveStateDir(), stats.SharedKey())
+	statsMgr.SetContainer(*containerFlag)
+	statsMgr.SetChannel(buildChannel)
+	statsMgr.LogStartup()
+	opts := statsOptions(cfg)
+	statsMgr.MaybeStartBackground(Version, opts, func() (string, error) {
+		return statsMgr.BuildReport(Version, statsOptions(cfg), buildReport(cfg))
+	})
 
 	output.SetGlobalConfigGetter(func() output.GlobalConfigForOutput {
 		return &config.GlobalConfig

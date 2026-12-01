@@ -12,9 +12,11 @@ import (
 	"github.com/nfrastack/herald/internal/output/types/dns"
 	fileoutput "github.com/nfrastack/herald/internal/output/types/file"
 	state "github.com/nfrastack/herald/internal/state"
+	"github.com/nfrastack/herald/internal/stats"
 
 	"fmt"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -67,41 +69,64 @@ func (om *OutputManager) markChanged(source, profile string) {
 	om.changedProfiles[source][profile] = om.changeClock
 }
 
+// stats type for an output profile ("dns", "dns:cloudflare", "file", "remote").
+func profileType(profile OutputFormat) string {
+	if df, ok := profile.(*dns.DNSOutputFormat); ok {
+		name := ""
+		if df.Provider != nil {
+			name = strings.ToLower(strings.TrimSpace(df.Provider.GetName()))
+		}
+		if name == "" {
+			return "dns"
+		}
+		return "dns:" + name
+	}
+	switch strings.ToLower(strings.TrimSpace(profile.GetName())) {
+	case "hosts", "json", "yaml", "zone":
+		return "file"
+	case "remote":
+		return "remote"
+	default:
+		return "?"
+	}
+}
+
 func (om *OutputManager) writeToProfile(profileName string, profile OutputFormat, domain, hostname, target, recordType string, ttl int, source string, proxied bool, overwrite bool) (bool, string) {
+	typ := profileType(profile)
 	if DryRun() {
 		mgrLog.With("action", "dryrun.skip", "profile", profileName, "domain", domain).Debug("write skipped: %s %s -> %s", hostname, recordType, target)
 		return false, ""
 	}
 	if df, ok := profile.(*dns.DNSOutputFormat); ok {
 		if df.Provider == nil {
+			stats.NoteOperation(typ, false)
 			return false, fmt.Sprintf("profile '%s': dns provider not initialized", profileName)
 		}
 		applyProxied := false
 		if proxied && df.Provider.SupportsProxied() {
 			applyProxied = true
 		}
-		// Stable first-seen/last-modified comment from presence tracking.
-		// Callers Touch state before writing, so FirstSeen is preserved
-		// across polls and LastModified only moves when the target
-		// changes - the comment is byte-identical while the record is
-		// unchanged, letting providers skip the update entirely.
+		// first seen/last-modified from presence tracking
 		comment := state.CommentFor(domain, hostname, recordType, source)
 		if !df.ShouldWrite(domain, hostname, target, recordType, ttl, applyProxied) {
 			return false, ""
 		}
 		if err := df.Provider.CreateOrUpdateRecordWithSource(domain, recordType, hostname, target, ttl, applyProxied, comment, source, overwrite); err != nil {
+			stats.NoteOperation(typ, false)
 			return false, fmt.Sprintf("profile '%s': %v", profileName, err)
 		}
 		df.NoteWritten(domain, hostname, target, recordType, ttl, applyProxied)
 		mgrLog.With("action", "record.create", "profile", profileName).Debug("record to DNS profile (proxied=%t)", applyProxied)
 	} else {
 		if err := profile.WriteRecordWithSource(domain, hostname, target, recordType, ttl, source); err != nil {
+			stats.NoteOperation(typ, false)
 			return false, fmt.Sprintf("profile '%s': %v", profileName, err)
 		}
 		mgrLog.With("action", "record.create", "profile", profileName).Debug("record to profile")
 	}
 
 	om.markChanged(source, profileName)
+	stats.NoteOperation(typ, true)
 
 	return true, ""
 }

@@ -18,20 +18,39 @@ import (
 )
 
 type ConfigFile struct {
-	General    GeneralConfig                  `yaml:"general"`
-	Defaults   DefaultsConfig                 `yaml:"defaults"`
-	Inputs     map[string]InputProviderConfig `yaml:"inputs"`
-	Domains    map[string]DomainConfig        `yaml:"domains"`
-	Outputs    map[string]any                 `yaml:"outputs" json:"outputs"`
-	API        *APIConfig                     `yaml:"api" json:"api"`
-	StateDir   string                         `yaml:"state_dir" json:"state_dir"`
-	License    *LicenseConfig                 `yaml:"license,omitempty" json:"license,omitempty"`
-	StaleAfter string                         `yaml:"stale_after" json:"stale_after"`
+	General         GeneralConfig                  `yaml:"general"`
+	Defaults        DefaultsConfig                 `yaml:"defaults"`
+	Inputs          map[string]InputProviderConfig `yaml:"inputs"`
+	Domains         map[string]DomainConfig        `yaml:"domains"`
+	Outputs         map[string]any                 `yaml:"outputs" json:"outputs"`
+	API             *APIConfig                     `yaml:"api" json:"api"`
+	StateDir        string                         `yaml:"state_dir" json:"state_dir"`
+	Stats           *StatsConfig                   `yaml:"stats,omitempty" json:"stats,omitempty"`
+	CheckNewVersion *CheckNewVersionConfig         `yaml:"check_new_version,omitempty" json:"check_new_version,omitempty"`
+	License         *LicenseConfig                 `yaml:"license,omitempty" json:"license,omitempty"`
+	StaleAfter      string                         `yaml:"stale_after" json:"stale_after"`
 }
 
-// LicenseConfig controls Supporter license discovery and warnings.
-// The license itself can also come from HERALD_LICENSE (inline artifact,
-// file:// path, env:// indirection, or base64-encoded gzip/zstd payload).
+// statistics reporting OFF by default
+type StatsConfig struct {
+	Enabled   bool   `yaml:"enabled" json:"enabled"`
+	ServerURL string `yaml:"server_url,omitempty" json:"server_url,omitempty"`
+	Frequency string `yaml:"frequency,omitempty" json:"frequency,omitempty"` // hourly|daily|weekly|monthly|never (default daily)
+}
+
+// update checks. ON by default (daily)
+type CheckNewVersionConfig struct {
+	Enabled   *bool  `yaml:"enabled,omitempty" json:"enabled,omitempty"`
+	Frequency string `yaml:"frequency,omitempty" json:"frequency,omitempty"` // hourly|daily|weekly|monthly|never (default daily)
+}
+
+func (v *CheckNewVersionConfig) IsEnabled() bool {
+	if v == nil || v.Enabled == nil {
+		return true
+	}
+	return *v.Enabled
+}
+
 type LicenseConfig struct {
 	File       string `yaml:"file,omitempty" json:"file,omitempty"`
 	InstallDir string `yaml:"install_dir,omitempty" json:"install_dir,omitempty"`

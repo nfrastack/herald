@@ -6,6 +6,7 @@ package output
 
 import (
 	"github.com/nfrastack/herald/internal/log"
+	"github.com/nfrastack/herald/internal/stats"
 
 	"fmt"
 	"strings"
@@ -80,6 +81,7 @@ func (om *OutputManager) RemoveRecordFromOutputs(allowedOutputs []string, domain
 			continue
 		}
 
+		typ := profileType(provider)
 		err := provider.RemoveRecord(domain, hostname, recordType)
 		if err != nil {
 			errStr := fmt.Sprintf("failed to remove record from profile '%s': %v", profileName, err)
@@ -88,6 +90,7 @@ func (om *OutputManager) RemoveRecordFromOutputs(allowedOutputs []string, domain
 		} else {
 			mgrLog.With("action", "output.remove", "profile", profileName).Debug("record from profile")
 			removedCount++
+			stats.NoteOperation(typ, true)
 
 			om.markChanged(source, profileName)
 		}

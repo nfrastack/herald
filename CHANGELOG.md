@@ -1,3 +1,10 @@
+## dev
+
+   ### Added
+    - add anonymous usage stats
+    - add version check
+
+
 ## 3.0.0 2026-11-30 <code at nfrastack dot com>
 
    ### Added
