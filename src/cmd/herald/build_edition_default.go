@@ -14,6 +14,7 @@ import (
 	"github.com/nfrastack/herald/internal/config"
 	"github.com/nfrastack/herald/internal/license"
 	revlicense "github.com/nfrastack/herald/supported/license"
+	scopesupport "github.com/nfrastack/herald/supported/scope"
 )
 
 const buildEdition = "supported"
@@ -101,4 +102,8 @@ func startEditionBackgroundServices() {
 
 func setupLicenseWatch(cfg *config.ConfigFile) {
 	revlicense.SetupLicenseWatch(cfg)
+}
+
+func setupScopeEnforcement(cfg *config.ConfigFile) {
+	scopesupport.Setup(cfg)
 }

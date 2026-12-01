@@ -9,6 +9,7 @@ import (
 	"github.com/nfrastack/herald/internal/domain"
 	"github.com/nfrastack/herald/internal/input/common"
 	"github.com/nfrastack/herald/internal/log" // Re-import the log package
+	"github.com/nfrastack/herald/internal/scope"
 	state "github.com/nfrastack/herald/internal/state"
 
 	"context"
@@ -820,6 +821,14 @@ func (p *DockerProvider) reconcileLoop() {
 	}
 }
 
+func (p *DockerProvider) matchDomain(fqdn string) (string, string) {
+	if !scope.Allowed(p.profileName, fqdn) {
+		p.logger.With("action", "domain.skip").Warn("provider '%s' out of scope for '%s', skipping (allowed_domains)", p.profileName, fqdn)
+		return "", ""
+	}
+	return config.ExtractDomainAndSubdomainForProvider(fqdn, p.profileName, p.logPrefix)
+}
+
 func (p *DockerProvider) reconcilePresence() {
 	p.logger.With("action", "sync.start").Trace("presence reconcile (state only, no output writes)")
 	ctx := context.Background()
@@ -837,7 +846,7 @@ func (p *DockerProvider) reconcilePresence() {
 			continue
 		}
 		for _, entry := range p.extractDNSEntriesFromContainer(container) {
-			domainKey, subdomain := config.ExtractDomainAndSubdomainForProvider(entry.Name, p.profileName, p.logPrefix)
+			domainKey, subdomain := p.matchDomain(entry.Name)
 			if domainKey == "" {
 				continue
 			}
@@ -1225,7 +1234,7 @@ func (p *DockerProvider) processDNSEntries(entries []DNSEntry, remove bool) erro
 		}
 
 		fqdnNoDot := strings.TrimSuffix(fqdn, ".")
-		domainKey, subdomain := config.ExtractDomainAndSubdomainForProvider(fqdnNoDot, p.profileName, p.logPrefix)
+		domainKey, subdomain := p.matchDomain(fqdnNoDot)
 		p.logger.With("action", "domain.match").Trace("domainKey='%s', subdomain='%s' from fqdn='%s'", domainKey, subdomain, fqdnNoDot)
 		if domainKey == "" {
 			p.logger.With("action", "domain.skip").Error("no domain config for '%s' (tried to match domain from FQDN)", fqdnNoDot)
@@ -1580,7 +1589,7 @@ func (p *DockerProvider) extractDNSEntriesFromContainer(container dcontainer.Ins
 			continue
 		}
 
-		domainConfigKey, subdomain := config.ExtractDomainAndSubdomainForProvider(hostValue, p.profileName, p.logPrefix)
+		domainConfigKey, subdomain := p.matchDomain(hostValue)
 		if domainConfigKey == "" {
 			p.logger.With("action", "domain.skip", "container", containerName).Error("no domain config for FQDN '%s', skipping container '%s'", hostValue, containerName)
 			continue

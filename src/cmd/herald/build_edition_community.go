@@ -8,6 +8,7 @@ package main
 
 import (
 	"github.com/nfrastack/herald/internal/config"
+	"github.com/nfrastack/herald/internal/log"
 )
 
 const buildEdition = "community"
@@ -41,3 +42,14 @@ func maybePrintLicenseWarning(_ bool) {}
 func startEditionBackgroundServices() {}
 
 func setupLicenseWatch(_ *config.ConfigFile) {}
+
+func setupScopeEnforcement(cfg *config.ConfigFile) {
+	if cfg == nil {
+		return
+	}
+	for name, in := range cfg.Inputs {
+		if _, ok := in.Options["allowed_domains"]; ok {
+			log.NewScopedLogger("[input]", "").With("action", "config.scope", "provider", name).Warn("allowed_domains requires the Supported build, ignoring")
+		}
+	}
+}
