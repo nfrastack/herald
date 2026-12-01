@@ -86,7 +86,7 @@
               "-X main.BuildTime=${buildDateStr}"
             ];
 
-            vendorHash = "sha256-ZfPOxr/FV45tuH44O/ZzbD+1jeJ4VXpBvK+AFAULpmc=";
+            vendorHash = "sha256-BMVRxvfOPT7NCJyC0U+k+H+P795w/0abFeMRZCCWR44=";
           };
           default = self.packages.${system}.herald;
         });
