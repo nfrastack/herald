@@ -13,6 +13,14 @@ general:
 # state_dir: /var/lib/herald
 # stale_after: 720h
 
+
+# Supporter license (optional)  Also read from HERALD_LICENSE, ./herald.lic, or /etc/herald.lic.
+# Values accept an inline string, file:// path, env:// indirection,  or base64 encoded string
+# license:
+  # file: file:///run/secrets/herald.lic
+  # install_dir: /var/lib/herald
+  # warn_days: 14
+
 inputs:
   # Docker input with label filtering
   docker_public:

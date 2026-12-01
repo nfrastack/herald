@@ -16,3 +16,7 @@
 // default build via blank import. There are no Supporter-only features yet;
 // every build currently behaves as the Community edition.
 package supported
+
+import (
+	_ "github.com/nfrastack/herald/supported/license"
+)

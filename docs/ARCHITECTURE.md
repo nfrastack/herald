@@ -19,7 +19,7 @@ Herald follows a **domain-centric, three-tier architecture** that separates serv
 │ • ZeroTier      │    │ • Filter     │    │                 │
 │ • File sources  │    │   records    │    │                 │
 │ • Remote APIs   │    │ • Transform  │    │                 │
-│                 │    │   hostnames  │    │                 │
+│                 │    │   records    │    │                 │
 └─────────────────┘    └──────────────┘    └─────────────────┘
 ```
 

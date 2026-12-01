@@ -124,15 +124,11 @@ func (s *APIServer) aggregateAndWriteWithRemovals(connID, uploadClientID string,
 	}
 	snapshotsByProfile := make(map[string][]snapshotRecord)
 	skippedByClient := make(map[string]map[string]int) // client -> domain -> count
-	hostPatterns := make(map[string][]string)          // client -> hostname globs
-	sharedWrites := make(map[string]bool)              // client -> may touch others' records
 	for clientID, data := range s.clients {
 		prof, exists := s.profiles[clientID]
 		if !exists {
 			continue
 		}
-		hostPatterns[clientID] = prof.Hostnames
-		sharedWrites[clientID] = prof.SharedWrites
 		allowed := make(map[string]bool, len(prof.Domains))
 		for _, d := range prof.Domains {
 			allowed[d] = true
@@ -177,8 +173,6 @@ func (s *APIServer) aggregateAndWriteWithRemovals(connID, uploadClientID string,
 	}
 
 	var uploadAllowed map[string]bool
-	var uploadHosts []string
-	var uploadShared bool
 	var uploadProf config.APIClientProfile
 	uploadHasProf := false
 	s.mutex.RLock()
@@ -191,8 +185,6 @@ func (s *APIServer) aggregateAndWriteWithRemovals(connID, uploadClientID string,
 				uploadAllowed[d] = true
 			}
 		}
-		uploadHosts = prof.Hostnames
-		uploadShared = prof.SharedWrites
 	}
 	s.mutex.RUnlock()
 	removalProfiles := make(map[string]bool)
@@ -205,11 +197,7 @@ func (s *APIServer) aggregateAndWriteWithRemovals(connID, uploadClientID string,
 			for _, pair := range recs {
 				hostname := pair[0]
 				recordType := pair[1]
-				if !hostAllowed(uploadHosts, hostname) {
-					s.logger.With("action", "record.reject", "conn", connID, "client", uploadClientID).Warn("removal of %s.%s outside hostname scope", hostname, domain)
-					continue
-				}
-				if !uploadShared && s.ownedByOther(domain, hostname, recordType, uploadClientID) {
+				if s.ownedByOther(domain, hostname, recordType, uploadClientID) {
 					s.logger.With("action", "record.reject", "conn", connID, "client", uploadClientID).Warn("removal of %s.%s owned by another client", hostname, domain)
 					continue
 				}
@@ -279,11 +267,7 @@ func (s *APIServer) aggregateAndWriteWithRemovals(connID, uploadClientID string,
 		seenRecords := make(map[string]map[string]map[string]bool) // domain -> hostname -> type -> true
 		for _, record := range records {
 			domainName := record.domain
-			if !hostAllowed(hostPatterns[record.clientID], record.hostname) {
-				s.logger.With("action", "record.reject", "conn", connID, "client", record.clientID).Warn("%s.%s outside hostname scope", record.hostname, domainName)
-				continue
-			}
-			if !sharedWrites[record.clientID] && s.ownedByOther(domainName, record.hostname, record.rtype, record.clientID) {
+			if s.ownedByOther(domainName, record.hostname, record.rtype, record.clientID) {
 				s.logger.With("action", "record.reject", "conn", connID, "client", record.clientID).Warn("overwrite of %s.%s owned by another client", record.hostname, domainName)
 				continue
 			}
@@ -613,18 +597,6 @@ func outputProfileForRecord(prof config.APIClientProfile, domain, recordType, ta
 	return outputProfileFor(prof, domain)
 }
 
-func hostAllowed(patterns []string, hostname string) bool {
-	if len(patterns) == 0 {
-		return true
-	}
-	for _, p := range patterns {
-		if ok, err := path.Match(p, hostname); err == nil && ok {
-			return true
-		}
-	}
-	return false
-}
-
 func (s *APIServer) initializeAPIOutputProfiles(outputConfigs map[string]any) error {
 	profilesNeeded := make(map[string]bool)
 	for _, profile := range s.profiles {
@@ -836,9 +808,7 @@ func StartAPIServer(apiConfig *config.APIConfig) error {
 				InternalOutput: profile.InternalOutput,
 				SourceOutputs:  profile.SourceOutputs,
 				Domains:        expandSecretList(profile.Domains),
-				Hostnames:      expandSecretList(profile.Hostnames),
-				SharedWrites:   profile.SharedWrites,
-			}
+				}
 
 			server.logger.With("action", "client.connect").Debug("profile: %s -> %s (token: %s)", clientID, profile.OutputProfile, util.MaskSensitiveValue(token))
 		}

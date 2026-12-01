@@ -25,7 +25,17 @@ type ConfigFile struct {
 	Outputs    map[string]any                 `yaml:"outputs" json:"outputs"`
 	API        *APIConfig                     `yaml:"api" json:"api"`
 	StateDir   string                         `yaml:"state_dir" json:"state_dir"`
+	License    *LicenseConfig                 `yaml:"license,omitempty" json:"license,omitempty"`
 	StaleAfter string                         `yaml:"stale_after" json:"stale_after"`
+}
+
+// LicenseConfig controls Supporter license discovery and warnings.
+// The license itself can also come from HERALD_LICENSE (inline artifact,
+// file:// path, env:// indirection, or base64-encoded gzip/zstd payload).
+type LicenseConfig struct {
+	File       string `yaml:"file,omitempty" json:"file,omitempty"`
+	InstallDir string `yaml:"install_dir,omitempty" json:"install_dir,omitempty"`
+	WarnDays   int    `yaml:"warn_days,omitempty" json:"warn_days,omitempty"`
 }
 
 func ExtractDomainAndSubdomainForProvider(fqdn, providerName, logPrefix string) (string, string) {
@@ -95,8 +105,6 @@ type APIClientProfile struct {
 	InternalOutput string            `yaml:"internal_output" json:"internal_output"`
 	SourceOutputs  map[string]string `yaml:"source_outputs" json:"source_outputs"`
 	Domains        []string          `yaml:"domains" json:"domains"`
-	Hostnames      []string          `yaml:"hostnames" json:"hostnames"`
-	SharedWrites   bool              `yaml:"shared_writes" json:"shared_writes"`
 }
 
 type GeneralConfig struct {

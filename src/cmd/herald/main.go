@@ -11,6 +11,7 @@ import (
 	"github.com/nfrastack/herald/internal/config"
 	"github.com/nfrastack/herald/internal/domain"
 	"github.com/nfrastack/herald/internal/input"
+	"github.com/nfrastack/herald/internal/license"
 	"github.com/nfrastack/herald/internal/log"
 	"github.com/nfrastack/herald/internal/output"
 	"github.com/nfrastack/herald/internal/state"
@@ -33,7 +34,13 @@ import (
 )
 
 var (
+	licenseCfg *config.ConfigFile
+
 	Version = "development"
+
+	// buildChannel is set at link time (-X main.buildChannel=stable|beta).
+	// It tags usage reports and picks the release channel for update checks.
+	buildChannel = "auto"
 
 	BuildTime = "unknown"
 
@@ -91,6 +98,40 @@ var (
 	containerFlag   = flag.Bool("container", false, "")
 )
 
+func resolveConfigPath() (string, error) {
+	configFile := "herald.yml"
+	if *configFilePath != "" {
+		configFile = *configFilePath
+	} else if *configFilePathC != "" {
+		configFile = *configFilePathC
+	}
+	return config.FindConfigFile(configFile)
+}
+
+func bestEffortLicenseConfig() *config.ConfigFile {
+	p, err := resolveConfigPath()
+	if err != nil {
+		return nil
+	}
+	cfg, err := config.LoadConfigFile(p)
+	if err != nil {
+		return nil
+	}
+	return cfg
+}
+
+func wireLicense(cfg *config.ConfigFile) {
+	if cfg != nil && cfg.License != nil && cfg.License.File != "" {
+		license.SetLicenseFile(cfg.License.File)
+	}
+	if cfg != nil {
+		license.SetStateDir(cfg.ResolveStateDir())
+	}
+	licenseCfg = cfg
+	startEditionBackgroundServices()
+	setupLicenseWatch(cfg)
+}
+
 func main() {
 	flag.Lookup("c").Usage = ""
 
@@ -109,7 +150,19 @@ func main() {
 
 	if *showVersion {
 		fmt.Println(versionString(true))
+		fmt.Printf("build:   %s\n", buildEdition)
+		fmt.Printf("mode:    %s\n", runtimeMode())
+		if note := runtimeNote(); note != "" {
+			fmt.Printf("note:    %s\n", note)
+		}
+		fmt.Printf("license: %s\n", licenseLabel())
 		os.Exit(0)
+	}
+
+	if flag.NArg() > 0 && flag.Arg(0) == "license" {
+		licenseCfg = bestEffortLicenseConfig()
+		wireLicense(licenseCfg)
+		os.Exit(cmdLicense(flag.Args()[1:]))
 	}
 
 	if !system && !*containerFlag {
@@ -127,20 +180,14 @@ func main() {
 	util.Version = Version
 
 	fmt.Printf("Starting Herald version: %s \n", versionString(true))
-	fmt.Printf("© 2026 Nfrastack https://nfrastack.com - %s\n", editionLabel())
-	fmt.Println("For implementation support and consulting visit: https://nfrastack.com")
+	fmt.Printf("%s\n", bannerLine())
+	fmt.Printf("%s\n", editionLine())
+	fmt.Println("For implementation support and consulting visit: https://nfrastack.com/herald")
 	fmt.Println()
 
 	log.NewScopedLogger("", "").With("action", "server.start").Trace("build: %s", BuildTime)
 
-	configFile := "herald.yml"
-	if *configFilePath != "" {
-		configFile = *configFilePath
-	} else if *configFilePathC != "" {
-		configFile = *configFilePathC
-	}
-
-	configFilePath, err := config.FindConfigFile(configFile)
+	configFilePath, err := resolveConfigPath()
 	if err != nil {
 		fmt.Printf("[config] Failed to find configuration file: %v\n", err)
 		os.Exit(1)
@@ -199,6 +246,8 @@ func main() {
 	log.NewScopedLogger("", "").With("action", "config.load").Debug("[config] logger level: %s, timestamps: %t, format: %s", cfg.General.LogLevel, cfg.General.LogTimestamps, log.ResolveFormat(logFormat))
 
 	config.GlobalConfig = *cfg
+
+	wireLicense(cfg)
 
 	output.SetGlobalConfigGetter(func() output.GlobalConfigForOutput {
 		return &config.GlobalConfig
