@@ -134,6 +134,7 @@ func wireLicense(cfg *config.ConfigFile) {
 	setupLicenseWatch(cfg)
 	setupScopeEnforcement(cfg)
 	setupAuditLog(cfg)
+	setupVerify(cfg)
 }
 
 func main() {

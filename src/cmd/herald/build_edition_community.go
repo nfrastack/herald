@@ -45,6 +45,38 @@ func setupLicenseWatch(_ *config.ConfigFile) {}
 
 func setupAuditLog(_ *config.ConfigFile) {}
 
+func setupVerify(cfg *config.ConfigFile) {
+	if cfg == nil {
+		return
+	}
+	for name, raw := range cfg.Outputs {
+		profile, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		testRaw, ok := profile["test"]
+		if !ok {
+			continue
+		}
+		testMap, ok := testRaw.(map[string]any)
+		if !ok {
+			continue
+		}
+		if check, ok := testMap["check"]; ok {
+			switch v := check.(type) {
+			case bool:
+				if v {
+					log.NewScopedLogger("[input]", "").With("action", "config.verify", "profile", name).Warn("propagation checks require the Supported build, ignoring")
+				}
+			case string:
+				if v == "true" || v == "yes" || v == "1" {
+					log.NewScopedLogger("[input]", "").With("action", "config.verify", "profile", name).Warn("propagation checks require the Supported build, ignoring")
+				}
+			}
+		}
+	}
+}
+
 func setupScopeEnforcement(cfg *config.ConfigFile) {
 	if cfg == nil {
 		return

@@ -16,6 +16,7 @@ import (
 	auditsupport "github.com/nfrastack/herald/supported/audit"
 	revlicense "github.com/nfrastack/herald/supported/license"
 	scopesupport "github.com/nfrastack/herald/supported/scope"
+	verifysupport "github.com/nfrastack/herald/supported/verify"
 )
 
 const buildEdition = "supported"
@@ -111,4 +112,8 @@ func setupScopeEnforcement(cfg *config.ConfigFile) {
 
 func setupAuditLog(cfg *config.ConfigFile) {
 	auditsupport.Setup(cfg)
+}
+
+func setupVerify(cfg *config.ConfigFile) {
+	verifysupport.Setup(cfg)
 }

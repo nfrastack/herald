@@ -13,6 +13,7 @@ import (
 	fileoutput "github.com/nfrastack/herald/internal/output/types/file"
 	state "github.com/nfrastack/herald/internal/state"
 	"github.com/nfrastack/herald/internal/stats"
+	"github.com/nfrastack/herald/internal/verify"
 
 	"fmt"
 	"strconv"
@@ -117,6 +118,10 @@ func (om *OutputManager) writeToProfile(profileName string, profile OutputFormat
 		}
 		df.NoteWritten(domain, hostname, target, recordType, ttl, applyProxied)
 		mgrLog.With("action", "record.create", "profile", profileName).Debug("record to DNS profile (proxied=%t)", applyProxied)
+		verify.Verify(verify.Request{
+			Profile: profileName, Source: source,
+			Domain: domain, Hostname: hostname, RecordType: recordType, Target: target,
+		})
 	} else {
 		if err := profile.WriteRecordWithSource(domain, hostname, target, recordType, ttl, source); err != nil {
 			stats.NoteOperation(typ, false)
