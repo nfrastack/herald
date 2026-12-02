@@ -1,97 +1,68 @@
-# Herald
+# nfrastack/herald
 
-Automate DNS record management for containers and services. Herald monitors Containers from Docker, Reverse Proxies like Caddy and Traefik, VPNs like Tailscale and ZeroTier, and other sources to automatically create and manage DNS records to upstream providers or to local filesystems without manual intervention.
+Automated DNS records from Docker, Podman, Traefik, Caddy, Tailscale, ZeroTier, and more.
 
-> **Commercial/Enterprise Users:**
->
-> This tool is free to use for all users. However, if you are using Herald in a commercial or enterprise environment, please consider purchasing a license to support ongoing development and receive priority support. If this is useful to your organization and you wish to support the project [please reach out](mailto:code+herald@nfrastack.com).
+Herald watches your infrastructure and keeps DNS records in sync across eighteen providers, local files, and zone files using one unified configuration syntax. Whether you are labeling containers, polling reverse proxies, or pushing records through the API server, Herald fits servers, containers, and homelabs alike.
 
-Full documentation lives at **[nfrastack.com/herald](https://nfrastack.com/herald)** - guides, recipes, configuration and CLI reference, DNS provider list, privacy, and licensing.
+## Features
 
-## Disclaimer
+- Nine Input providers - Docker, Podman, Caddy, Traefik, ZeroTier, Tailscale, file, remote, system
+- Outputs - DNS, hosts files, zone files, remote forwarding
+- Eighteen DNS providers - Cloudflare, Route 53, PowerDNS, DigitalOcean, and more
+- API server - scoped client uploads with per client domain allowlists
+- State tracking - presence detection, change detection, stale record expiry
+- Discovery - container event streams with polling backstop, interval polling
+- Secrets - `env://`, `file://` expansion for every credential
 
-Herald is an independent project and is not affiliated with, endorsed by, or sponsored by Docker Inc, Tailscale Inc., Traefik Labs, ZeroTier Inc. Any references to these products are solely for the purpose of describing the functionality of this tool, which is designed to enhance the usage of their applications. This tool is provided as-is and is not an official product of any of their respective plaforms. I'm also not a lawyer, so if you represent commercial interests of companies above and have concerns, let's talk.
+Most features work out of the box in the free Community edition. Some advanced features require a [Supporter license](https://nfrastack.com/herald/editions).
 
-## Maintainer
+## Get Started
 
-nfrastack <code@nfrastack.com>
-
-## Prerequisites and Assumptions
-
-- Access to a DNS provider to create/update DNS records
-- Access to one of the Input providers
-
-## Installing
-
-### From Source
-
-Clone this repository and compile with [GoLang 1.27 or later](https://golang.org):
+Run with the container:
 
 ```bash
-make build
+docker run -d \
+  -v /var/run/docker.sock:/var/run/docker.sock:ro \
+  -e DOMAIN_01_NAME=example.com \
+  -e CLOUDFLARE_API_TOKEN=secret \
+  docker.io/nfrastack/herald:latest
 ```
 
-### Precompiled Binaries
+Or grab a [precompiled binary](https://nfrastack.com/herald/install), build [from source](https://nfrastack.com/herald/install), or use the [NixOS module](https://nfrastack.com/herald/nixos) and use the configuration file to perform advanced functions.
 
-Precompiled binaries (`x86_64`, `aarch64` Linux) are available from the [GitHub Releases](https://github.com/nfrastack/herald/releases) page. These binaries are created only for tagged releases.
+## Documentation
 
-Run as a systemd service - example units are in [contrib/systemd](contrib/systemd).
+All documentation lives at [nfrastack.com/herald](https://nfrastack.com/herald):
 
-### Containers
+| Section                                                | Contents                                              |
+| ------------------------------------------------------ | ----------------------------------------------------- |
+| [Install](https://nfrastack.com/herald/install)        | Containers, binaries, source, NixOS module            |
+| [Guides](https://nfrastack.com/herald/guides/quickstart) | Quickstart, configuration, inputs, outputs, API server |
+| [Reference](https://nfrastack.com/herald/reference/cli) | CLI flags, config keys, DNS providers                 |
+| [Container](https://nfrastack.com/herald/container)    | Image usage, environment variables, upgrading         |
+| [Editions](https://nfrastack.com/herald/editions)      | Community vs Supported feature comparison             |
 
-See [container](container/) for an image that builds and runs in Docker or Podman.
+## Editions
 
-### Distributions
-
-#### NixOS
-
-See [contrib/nixos](contrib/nixos) for installation instructions and a module.
-
-## Configuration
-
-Herald uses a domain-centric configuration model where domains control which input providers can create records and which output providers receive those records. Start here:
-
-```yaml
-inputs:
-  docker_local:
-    type: docker
-    api_url: unix:///var/run/docker.sock
-    expose_containers: true
-    process_existing: true
-
-domains:
-  apps:
-    name: example.com
-    profiles:
-      inputs: [docker_local]
-      outputs: [cloudflare_dns]
-
-outputs:
-  cloudflare_dns:
-    type: dns
-    provider: cloudflare
-    api_token: env://CLOUDFLARE_API_TOKEN
-```
-
-The annotated reference is [`contrib/config/herald.yml.example`](contrib/config/herald.yml.example). Everything else - all nine input providers, filters, all 18 DNS providers, file/remote outputs, zone files, the API server, and secrets - is in the **[docs](https://nfrastack.com/herald)**:
-
-- [Quick Start](https://nfrastack.com/herald/guides/quickstart) · [Configuration](https://nfrastack.com/herald/guides/configuration) · [Inputs](https://nfrastack.com/herald/guides/inputs) · [Outputs](https://nfrastack.com/herald/guides/outputs) · [API Server](https://nfrastack.com/herald/guides/api-server)
-- [CLI Reference](https://nfrastack.com/herald/reference/cli) · [Config Reference](https://nfrastack.com/herald/reference/config) · [DNS Providers](https://nfrastack.com/herald/reference/dns-providers)
+Herald uses an open-core model. The Community Edition is free and open source under AGPL-3.0-or-later. Upgrading to a Supporter Edition is licensed under a proprietary commercial license and unlocks advanced features while directly funding ongoing development. See the full [edition comparison](https://nfrastack.com/herald/editions).
 
 ## Support
 
-- [Contact us](mailto:code+herald@nfrastack.com) for implementation rates and custom development.
-- Bug reports: [open an issue](issues/new). Feature requests welcome, no timeline guaranteed.
-- Community: [Discussions board](../../discussions).
-- Updates are best effort, prioritized by active use.
+If you found a bug, please submit a [Bug Report](https://github.com/nfrastack/herald/issues/new). Usage questions will be closed as `not-a-bug`.
+
+For implementation help, consulting, or Supported edition licenses, reach out at [code+herald@nfrastack.com](mailto:code+herald@nfrastack.com) or visit [nfrastack.com/herald/support](https://nfrastack.com/herald/support).
 
 ## License
 
-Herald uses an open-core model. The Community Edition is free and open source under AGPL-3.0-or-later. A future Supporter Edition will be licensed under a proprietary commercial license (NSLv1) and unlock advanced features while directly funding ongoing development.
+This project is dual licensed:
 
-- The [GNU Affero General Public License v3.0 or later](LICENSE) covers the Community Edition (`src/internal/`, `src/cmd/`).
-- The proprietary [Nfrastack Supporter License v1 (NSLv1)](LICENSES/LicenseRef-NSLv1.txt) governs the Supported Edition code (`src/supported/`).
+- The [GNU Affero General Public License v3.0 or later](LICENSE) is a free software license covering the Community Edition ensuring your freedom to use, modify, and distribute the software with the condition that modified versions are distributed under the same license.
+- The proprietary [Nfrastack Supporter License v1 (NSLv1)](https://nfrastack.com/herald/license/nsl) governs the Supported Edition (`supported/`), unlocking advanced capabilities along with license compliance and direct support.
 
-Each file carries an SPDX license identifier; the full texts of both licenses are available in the [LICENSES](LICENSES) directory.
+Each file in this project carries an SPDX license identifier following the [REUSE guidelines](https://reuse.software/); the full texts of both licenses are available in the [LICENSES](LICENSES) directory.
 
-The container image packaging (`container/`) is licensed separately under the MIT License - see [container/LICENSE](container/LICENSE). The bundled `herald` binary inside the image is licensed as described above, not under MIT.
+The container image packaging (`container/`) is licensed separately under the MIT License - see [container/LICENSE](container/LICENSE), the bundled `herald` binary inside the image is licensed as described above, not under MIT.
+
+## Copyright
+
+Copyright (C) 2026 [Nfrastack](https://nfrastack.com)
