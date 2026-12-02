@@ -13,6 +13,7 @@ import (
 
 	"github.com/nfrastack/herald/internal/common"
 	"github.com/nfrastack/herald/internal/log"
+	"github.com/nfrastack/herald/internal/scope"
 )
 
 type RouterState struct {
@@ -343,6 +344,10 @@ func extractInputProviderFromLogPrefix(logPrefix string) string {
 }
 
 func (bp *BatchProcessor) ProcessRecord(domain, fqdn string, state RouterState) error {
+	if !scope.Allowed(bp.inputProvider, fqdn) {
+		bp.logger.With("action", "domain.skip", "domain", domain).Warn("provider '%s' out of scope for '%s', skipping (allowed_domains)", bp.inputProvider, fqdn)
+		return nil
+	}
 	if !bp.isInputProviderAllowed(domain, bp.inputProvider) {
 		bp.logger.With("action", "domain.skip", "domain", domain).Debug("not allowed for domain")
 		return nil // Not an error, just filtered out
@@ -356,6 +361,10 @@ func (bp *BatchProcessor) ProcessRecord(domain, fqdn string, state RouterState) 
 }
 
 func (bp *BatchProcessor) ProcessRecordRemoval(domain, fqdn string, state RouterState) error {
+	if !scope.Allowed(bp.inputProvider, fqdn) {
+		bp.logger.With("action", "record.skip", "domain", domain).Warn("provider '%s' out of scope for '%s', skipping removal (allowed_domains)", bp.inputProvider, fqdn)
+		return nil
+	}
 	if !bp.isInputProviderAllowed(domain, bp.inputProvider) {
 		bp.logger.With("action", "record.skip", "domain", domain).Debug("not allowed for domain (removal)")
 		return nil // Not an error, just filtered out

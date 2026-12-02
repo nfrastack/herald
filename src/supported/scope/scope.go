@@ -29,14 +29,6 @@ func Setup(cfg *config.ConfigFile) {
 	allows := make(map[string][]string)
 	if cfg != nil {
 		for name, in := range cfg.Inputs {
-			switch strings.ToLower(in.Type) {
-			case "docker", "podman":
-			default:
-				if _, ok := in.Options["allowed_domains"]; ok {
-					log.NewScopedLogger("[input]", "").With("action", "config.scope", "provider", name).Warn("allowed_domains only applies to docker/podman providers, ignoring")
-				}
-				continue
-			}
 			raw, ok := in.Options["allowed_domains"]
 			if !ok {
 				continue
@@ -46,7 +38,7 @@ func Setup(cfg *config.ConfigFile) {
 				continue
 			}
 			allows[name] = list
-			log.NewScopedLogger("[input]", "").With("action", "config.scope", "provider", name).Debug("restricted to domains: %v", list)
+			log.NewScopedLogger("[input]", "").With("action", "config.scope", "provider", name).Debug("provider type %s restricted to domains: %v", in.Type, list)
 		}
 	}
 	if len(allows) == 0 {
