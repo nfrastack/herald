@@ -98,6 +98,7 @@
             buildInputs = with pkgs; [
               gnumake
               go
+              govulncheck
             ];
           };
         });
