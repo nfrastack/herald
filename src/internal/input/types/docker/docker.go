@@ -64,34 +64,35 @@ type ContainerInfo struct {
 }
 
 type DockerProvider struct {
-	apiAuthPass        string
-	apiAuthUser        string
-	client             *client.Client
-	config             Config
-	domainConfigs      map[string]config.DomainConfig
-	exposeContainers   bool
-	filterConfig       common.FilterConfig
-	lastContainerIDs   map[string]bool
-	logPrefix          string
-	options            map[string]any
-	profileName        string
-	recordRemoveOnStop bool
-	running            bool
-	swarmMode          bool
-	opts               common.PollProviderOptions
-	logger             *log.ScopedLogger
-	sharedConnection   *SharedConnection
-	removalCache       map[string]time.Time
-	removalCacheMutex  sync.Mutex
-	recordsMu          sync.Mutex
-	containerRecords   map[string][]DNSEntry
-	seenMu             sync.Mutex
-	pollInterval       time.Duration
-	watchdogMu         sync.Mutex
-	lastProbe          time.Time
-	warnedSilence      bool
-	outputWriter       domain.OutputWriter // Injected dependency
-	outputSyncer       domain.OutputSyncer // Injected dependency
+	apiAuthPass           string
+	apiAuthUser           string
+	client                *client.Client
+	config                Config
+	domainConfigs         map[string]config.DomainConfig
+	exposeContainers      bool
+	filterConfig          common.FilterConfig
+	lastContainerIDs      map[string]bool
+	logPrefix             string
+	options               map[string]any
+	profileName           string
+	recordRemoveOnStop    bool
+	running               bool
+	swarmMode             bool
+	opts                  common.PollProviderOptions
+	logger                *log.ScopedLogger
+	sharedConnection      *SharedConnection
+	removalCache          map[string]time.Time
+	removalCacheMutex     sync.Mutex
+	recordsMu             sync.Mutex
+	containerRecords      map[string][]DNSEntry
+	containerRemoveOnStop map[string]bool
+	seenMu                sync.Mutex
+	pollInterval          time.Duration
+	watchdogMu            sync.Mutex
+	lastProbe             time.Time
+	warnedSilence         bool
+	outputWriter          domain.OutputWriter // Injected dependency
+	outputSyncer          domain.OutputSyncer // Injected dependency
 }
 
 type Config struct {
@@ -493,21 +494,22 @@ func NewProviderFromStructured(options map[string]any, outputWriter domain.Outpu
 	}
 
 	provider := &DockerProvider{
-		client:           client,
-		options:          options,
-		running:          false,
-		lastContainerIDs: make(map[string]bool),
-		profileName:      profileName,
-		logPrefix:        logPrefix,
-		apiAuthUser:      apiAuthUser,
-		apiAuthPass:      apiAuthPass,
-		opts:             parsed,
-		logger:           scopedLogger,
-		removalCache:     make(map[string]time.Time),
-		containerRecords: make(map[string][]DNSEntry),
-		pollInterval:     pollInterval,
-		outputWriter:     outputWriter,
-		outputSyncer:     outputSyncer,
+		client:                client,
+		options:               options,
+		running:               false,
+		lastContainerIDs:      make(map[string]bool),
+		profileName:           profileName,
+		logPrefix:             logPrefix,
+		apiAuthUser:           apiAuthUser,
+		apiAuthPass:           apiAuthPass,
+		opts:                  parsed,
+		logger:                scopedLogger,
+		removalCache:          make(map[string]time.Time),
+		containerRecords:      make(map[string][]DNSEntry),
+		containerRemoveOnStop: make(map[string]bool),
+		pollInterval:          pollInterval,
+		outputWriter:          outputWriter,
+		outputSyncer:          outputSyncer,
 	}
 
 	var config Config
@@ -901,10 +903,11 @@ func (p *DockerProvider) pollContainers() {
 	for _, id := range added {
 		p.processContainer(context.Background(), id)
 	}
-	if p.recordRemoveOnStop {
-		for _, id := range gone {
-			p.removeContainerRecords(id)
+	for _, id := range gone {
+		if !p.recordRemoveOnStop && !p.hasCachedRemoveOnStop(id) {
+			continue
 		}
+		p.removeContainerRecords(id)
 	}
 }
 
@@ -942,7 +945,7 @@ func (p *DockerProvider) handleContainerEvent(ctx context.Context, event events.
 		}
 		p.removalCacheMutex.Unlock()
 
-		if !p.recordRemoveOnStop {
+		if !p.recordRemoveOnStop && !p.hasCachedRemoveOnStop(containerID) {
 			if event.Action == "destroy" {
 				p.logger.With("action", "record.skip", "container", containerName).With("id", shortID(event.Actor.ID)).Debug("destroyed: %s (%s) but record_remove_on_stop=false, skipping DNS removal", containerName, shortID(event.Actor.ID))
 			} else {
@@ -988,7 +991,7 @@ func (p *DockerProvider) handleServiceEvent(ctx context.Context, event events.Me
 			return
 		}
 		if len(entries) > 0 {
-			if !p.recordRemoveOnStop {
+			if !p.labelOrDefault(serviceName, service.Spec.Labels) {
 				p.logger.With("action", "record.skip", "service", serviceName).Info("removed: '%s' but record_remove_on_stop=false, skipping DNS removal (%d entries)", serviceName, len(entries))
 			} else {
 				p.logger.With("action", "record.delete", "service", serviceName).Info("%d DNS entries for service %s", len(entries), serviceName)
@@ -1023,6 +1026,52 @@ func (p *DockerProvider) processSpecificContainer(containerID string) {
 	}
 }
 
+func (p *DockerProvider) removeOnStopLabel(name string, labels map[string]string) (bool, bool) {
+	raw, ok := labels["nfrastack.herald.record.remove_on_stop"]
+	if !ok || strings.TrimSpace(raw) == "" {
+		return false, false
+	}
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "true", "1":
+		return true, true
+	case "false", "0":
+		return false, true
+	default:
+		p.logger.With("action", "record.skip", "container", name).Warn("container '%s' has invalid 'nfrastack.herald.record.remove_on_stop=%s' label (want true/false), using provider default", name, raw)
+		return false, false
+	}
+}
+
+func (p *DockerProvider) labelOrDefault(name string, labels map[string]string) bool {
+	if v, ok := p.removeOnStopLabel(name, labels); ok {
+		return v
+	}
+	return p.recordRemoveOnStop
+}
+
+func (p *DockerProvider) shouldRemoveOnStop(containerID, name string, labels map[string]string) bool {
+	if v, ok := p.removeOnStopLabel(name, labels); ok {
+		return v
+	}
+	return p.cachedRemoveOnStop(containerID)
+}
+
+func (p *DockerProvider) cachedRemoveOnStop(containerID string) bool {
+	p.recordsMu.Lock()
+	defer p.recordsMu.Unlock()
+	if v, ok := p.containerRemoveOnStop[containerID]; ok {
+		return v
+	}
+	return p.recordRemoveOnStop
+}
+
+func (p *DockerProvider) hasCachedRemoveOnStop(containerID string) bool {
+	p.recordsMu.Lock()
+	defer p.recordsMu.Unlock()
+	_, ok := p.containerRemoveOnStop[containerID]
+	return ok
+}
+
 func (p *DockerProvider) removeContainerRecords(containerID string) {
 	ctx := context.Background()
 
@@ -1030,24 +1079,34 @@ func (p *DockerProvider) removeContainerRecords(containerID string) {
 	if err != nil {
 		p.recordsMu.Lock()
 		entries, found := p.containerRecords[containerID]
-		if found {
-			delete(p.containerRecords, containerID)
-		}
 		p.recordsMu.Unlock()
 		if !found {
 			p.logger.With("action", "record.delete", "id", containerID[:12]).Warn("could not inspect container %s for cleanup and no cached records exist: %v", containerID[:12], err)
 			return
 		}
+		if !p.cachedRemoveOnStop(containerID) {
+			p.logger.With("action", "record.skip", "id", containerID[:12]).Debug("keeping %d cached DNS entries for container %s (remove_on_stop=false)", len(entries), containerID[:12])
+			return
+		}
+		p.recordsMu.Lock()
+		delete(p.containerRecords, containerID)
+		delete(p.containerRemoveOnStop, containerID)
+		p.recordsMu.Unlock()
 		p.logger.With("action", "record.delete", "id", containerID[:12]).Warn("could not inspect container %s for cleanup, removing %d cached DNS entries: %v", containerID[:12], len(entries), err)
 		p.processDNSEntries(entries, true)
 		return
 	}
 
 	containerName := getContainerName(container)
+	if !p.shouldRemoveOnStop(containerID, containerName, container.Config.Labels) {
+		p.logger.With("action", "record.skip", "container", containerName).With("id", containerID[:12]).Debug("keeping DNS records for container '%s' (%s) (remove_on_stop=false)", containerName, containerID[:12])
+		return
+	}
 	p.logger.With("action", "record.delete", "container", containerName).With("id", containerID[:12]).Debug("DNS records for container: %s (%s)", containerName, containerID[:12])
 
 	p.recordsMu.Lock()
 	delete(p.containerRecords, containerID)
+	delete(p.containerRemoveOnStop, containerID)
 	p.recordsMu.Unlock()
 
 	entries := p.extractDNSEntriesFromContainer(container)
@@ -1189,6 +1248,11 @@ func (p *DockerProvider) processContainer(ctx context.Context, containerID strin
 
 	p.recordsMu.Lock()
 	p.containerRecords[containerID] = entries
+	if v, ok := p.removeOnStopLabel(containerName, container.Config.Labels); ok {
+		p.containerRemoveOnStop[containerID] = v
+	} else {
+		delete(p.containerRemoveOnStop, containerID)
+	}
 	p.recordsMu.Unlock()
 
 	if len(entries) > 0 {

@@ -22,4 +22,3 @@ func NewProvider(profileName string, config map[string]any, outputWriter domain.
 	}
 	return docker.NewProvider(profileName, settings, outputWriter, outputSyncer)
 }
-

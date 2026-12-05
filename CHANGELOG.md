@@ -5,6 +5,7 @@
     - add audit log (supporter)
     - add version check
     - (input/docker) add poll_interval polling as backstop for no events
+    - (input/docker|docker) add nfrastack.herald.record.remove_on_stop label overriding record_remove_on_stop per container
     - (input) add podman input type with polling discovery
 
 
