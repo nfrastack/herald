@@ -56,6 +56,8 @@ type SystemProvider struct {
 	interval           time.Duration
 	processExisting    bool
 	recordRemoveOnStop bool
+	recordRemoveAfter  time.Duration
+	pending            *common.RemovalTracker
 	ctx                context.Context
 	cancel             context.CancelFunc
 	running            bool
@@ -63,6 +65,21 @@ type SystemProvider struct {
 	outputWriter       domain.OutputWriter
 	outputSyncer       domain.OutputSyncer
 	httpClient         *http.Client
+}
+
+type systemRemoval struct {
+	hostname   string
+	recordType string
+	target     string
+	domains    []string
+}
+
+func (r systemRemoval) fqdns() map[string]bool {
+	out := make(map[string]bool, len(r.domains))
+	for _, d := range r.domains {
+		out[r.hostname+"."+d] = true
+	}
+	return out
 }
 
 func stringOption(config map[string]any, key string) string {
@@ -208,6 +225,7 @@ func NewProvider(profileName string, config map[string]any, outputWriter domain.
 	interval := durationOption(config, "interval", 300*time.Second)
 	processExisting := boolOption(config, "process_existing", true)
 	recordRemoveOnStop := boolOption(config, "record_remove_on_stop", true)
+	removeAfter := durationOption(config, "record_remove_after", 0)
 
 	address := strings.TrimSpace(stringOption(config, "address"))
 	if address != "" {
@@ -237,6 +255,8 @@ func NewProvider(profileName string, config map[string]any, outputWriter domain.
 		interval:           interval,
 		processExisting:    processExisting,
 		recordRemoveOnStop: recordRemoveOnStop,
+		recordRemoveAfter:  removeAfter,
+		pending:            common.NewRemovalTracker(),
 		ctx:                ctx,
 		cancel:             cancel,
 		lastKnownRecords:   make(map[string]string),
@@ -506,6 +526,18 @@ func (p *SystemProvider) processAddresses() {
 
 	batchProcessor := domain.NewBatchProcessorWithProvider(p.profileName, p.profileName, p.outputWriter, p.outputSyncer)
 
+	cancelSet := make(map[string]bool, len(current))
+	for key := range current {
+		parts := strings.SplitN(key, ":", 2)
+		if len(parts) != 2 {
+			continue
+		}
+		for _, targetDomain := range p.targetDomains() {
+			cancelSet[parts[0]+"."+targetDomain] = true
+		}
+	}
+	p.pending.Cancel(cancelSet)
+
 	for key, target := range current {
 		parts := strings.SplitN(key, ":", 2)
 		hostname, recordType := parts[0], parts[1]
@@ -549,27 +581,42 @@ func (p *SystemProvider) processAddresses() {
 				continue
 			}
 			hostname, recordType := parts[0], parts[1]
-			for _, targetDomain := range p.targetDomains() {
-				fqdn := hostname + "." + targetDomain
-				p.logMemberRemoved(fqdn)
-				routerState := domain.RouterState{
-					SourceType:           p.profileName,
-					Name:                 p.profileName,
-					Service:              oldTarget,
-					RecordType:           recordType,
-					ForceServiceAsTarget: true,
-				}
-				if err := batchProcessor.ProcessRecordRemoval(targetDomain, fqdn, routerState); err != nil {
-					p.logger.With("action", "record.reject").Error("remove DNS: %v", err)
-				} else {
-					state.Remove(targetDomain, hostname, recordType)
-				}
+			rem := systemRemoval{hostname: hostname, recordType: recordType, target: oldTarget, domains: p.targetDomains()}
+			if p.recordRemoveAfter > 0 {
+				p.pending.Schedule(key, rem.fqdns(), rem, p.recordRemoveAfter)
+				p.logger.With("action", "record.keep", "host", hostname).Debug("keeping %s for %v", hostname, p.recordRemoveAfter)
+				continue
 			}
+			p.fireRemoval(batchProcessor, rem)
+		}
+	}
+	for _, due := range p.pending.CollectDue(time.Now()) {
+		if r, ok := due.Payload.(systemRemoval); ok {
+			p.fireRemoval(batchProcessor, r)
 		}
 	}
 
 	p.lastKnownRecords = current
 	batchProcessor.FinalizeBatch()
+}
+
+func (p *SystemProvider) fireRemoval(bp *domain.BatchProcessor, r systemRemoval) {
+	for _, targetDomain := range r.domains {
+		fqdn := r.hostname + "." + targetDomain
+		p.logMemberRemoved(fqdn)
+		routerState := domain.RouterState{
+			SourceType:           p.profileName,
+			Name:                 p.profileName,
+			Service:              r.target,
+			RecordType:           r.recordType,
+			ForceServiceAsTarget: true,
+		}
+		if err := bp.ProcessRecordRemoval(targetDomain, fqdn, routerState); err != nil {
+			p.logger.With("action", "record.reject").Error("remove DNS: %v", err)
+		} else {
+			state.Remove(targetDomain, r.hostname, r.recordType)
+		}
+	}
 }
 
 func (p *SystemProvider) logMemberRemoved(fqdn string) {

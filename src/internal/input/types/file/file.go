@@ -55,6 +55,8 @@ type FileProvider struct {
 	interval           time.Duration
 	watchMode          bool
 	recordRemoveOnStop bool
+	recordRemoveAfter  time.Duration
+	pending            *common.RemovalTracker
 	processExisting    bool
 	options            map[string]string
 	filterConfig       common.FilterConfig // Add filter configuration
@@ -150,6 +152,8 @@ func NewProvider(options map[string]string, outputWriter domain.OutputWriter, ou
 		interval:           finalInterval,
 		watchMode:          watchMode,
 		recordRemoveOnStop: parsed.RecordRemoveOnStop,
+		recordRemoveAfter:  parsed.RecordRemoveAfter,
+		pending:            common.NewRemovalTracker(),
 		processExisting:    parsed.ProcessExisting,
 		options:            options,
 		filterConfig:       filterConfig,
@@ -275,6 +279,26 @@ func (p *FileProvider) watchLoop() {
 	}
 }
 
+type fileRemoval struct {
+	entry      DNSEntry
+	realDomain string
+	fqdnNoDot  string
+}
+
+func (p *FileProvider) fireRemoval(bp *domain.BatchProcessor, r fileRemoval) {
+	p.logger.With("action", "record.delete", "fqdn", r.fqdnNoDot).Info("removed (%s)", r.entry.GetRecordType())
+	state := domain.RouterState{
+		SourceType: p.name,
+		Name:       p.name,
+		Service:    r.entry.Target,
+		RecordType: r.entry.GetRecordType(),
+	}
+	p.logger.With("action", "record.delete", "domain", r.realDomain, "fqdn", r.fqdnNoDot).Trace("ProcessRecordRemoval: %+v", state)
+	if err := bp.ProcessRecordRemoval(r.realDomain, r.fqdnNoDot, state); err != nil {
+		p.logger.With("action", "sync.fail", "fqdn", r.fqdnNoDot).Error("removing DNS: %v", err)
+	}
+}
+
 func (p *FileProvider) processFile() {
 	entries, err := p.readFile()
 	if err != nil {
@@ -315,28 +339,35 @@ func (p *FileProvider) processFile() {
 			}
 		}
 	}
+	cancelSet := make(map[string]bool, len(current))
+	for key := range current {
+		if i := strings.LastIndex(key, ":"); i >= 0 {
+			cancelSet[key[:i]] = true
+		} else {
+			cancelSet[key] = true
+		}
+	}
+	p.pending.Cancel(cancelSet)
 	if p.recordRemoveOnStop {
 		for key, old := range p.lastRecords {
 			if _, ok := current[key]; !ok {
 				fqdn := old.GetFQDN()
 				fqdnNoDot := strings.TrimSuffix(fqdn, ".")
-				recordType := old.GetRecordType()
-				p.logger.With("action", "record.delete", "fqdn", fqdnNoDot).Info("removed (%s)", recordType)
-
 				realDomain := p.getParentDomainForFQDN(fqdnNoDot)
 				p.logger.With("action", "domain.match").Trace("real domain name '%s' for DNS provider (removal)", realDomain)
-				state := domain.RouterState{
-					SourceType: p.name,
-					Name:       p.name,
-					Service:    old.Target,
-					RecordType: recordType,
+				rem := fileRemoval{entry: old, realDomain: realDomain, fqdnNoDot: fqdnNoDot}
+				if p.recordRemoveAfter > 0 {
+					p.pending.Schedule(key, map[string]bool{fqdn: true}, rem, p.recordRemoveAfter)
+					p.logger.With("action", "record.keep", "fqdn", fqdnNoDot).Debug("keeping %s for %v", fqdnNoDot, p.recordRemoveAfter)
+					continue
 				}
-				p.logger.With("action", "record.delete", "domain", realDomain, "fqdn", fqdnNoDot).Trace("ProcessRecordRemoval: %+v", state)
-				err := batchProcessor.ProcessRecordRemoval(realDomain, fqdnNoDot, state)
-				if err != nil {
-					p.logger.With("action", "sync.fail", "fqdn", fqdnNoDot).Error("removing DNS: %v", err)
-				}
+				p.fireRemoval(batchProcessor, rem)
 			}
+		}
+	}
+	for _, due := range p.pending.CollectDue(time.Now()) {
+		if r, ok := due.Payload.(fileRemoval); ok {
+			p.fireRemoval(batchProcessor, r)
 		}
 	}
 	p.mutex.Lock()

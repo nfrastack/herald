@@ -116,6 +116,8 @@ type TailscaleProvider struct {
 	interval           time.Duration
 	processExisting    bool
 	recordRemoveOnStop bool
+	recordRemoveAfter  time.Duration
+	pending            *common.RemovalTracker
 	filterConfig       common.FilterConfig
 	hostnameFormat     string
 	ctx                context.Context
@@ -370,6 +372,8 @@ func NewProvider(options map[string]string, outputWriter domain.OutputWriter, ou
 		interval:           parsed.Interval,
 		processExisting:    parsed.ProcessExisting,
 		recordRemoveOnStop: parsed.RecordRemoveOnStop,
+		recordRemoveAfter:  parsed.RecordRemoveAfter,
+		pending:            common.NewRemovalTracker(),
 		filterConfig:       filterConfig,
 		hostnameFormat:     hostnameFormat,
 		ctx:                ctx,
@@ -854,6 +858,45 @@ func (p *TailscaleProvider) targetDomains() []string {
 	return domains
 }
 
+type tailscaleRemoval struct {
+	hostname   string
+	recordType string
+	target     string
+	routes     []tailRoute
+}
+
+type tailRoute struct {
+	fqdn       string
+	realDomain string
+}
+
+func (r tailscaleRemoval) fqdns() map[string]bool {
+	out := make(map[string]bool, len(r.routes))
+	for _, rt := range r.routes {
+		out[rt.fqdn] = true
+	}
+	return out
+}
+
+func (p *TailscaleProvider) fireRemoval(bp *domain.BatchProcessor, r tailscaleRemoval) {
+	for _, rt := range r.routes {
+		p.logMemberRemoved(rt.fqdn)
+		routerState := domain.RouterState{
+			SourceType:           p.profileName,
+			Name:                 p.profileName,
+			Service:              r.target,
+			RecordType:           r.recordType,
+			ForceServiceAsTarget: true,
+		}
+		p.logger.With("action", "record.delete").Trace("processRecordRemoval(domain='%s', fqdn='%s', state=%+v)", rt.realDomain, rt.fqdn, routerState)
+		if err := bp.ProcessRecordRemoval(rt.realDomain, rt.fqdn, routerState); err != nil {
+			p.logger.With("action", "record.reject", "device", rt.fqdn).Error("remove DNS: %v", err)
+		} else {
+			state.Remove(rt.realDomain, r.hostname, r.recordType)
+		}
+	}
+}
+
 func (p *TailscaleProvider) processDevices() {
 	p.logger.With("action", "sync.start").Trace("device processing cycle")
 	devices, err := p.fetchTailscaleDevices()
@@ -960,6 +1003,18 @@ func (p *TailscaleProvider) processDevices() {
 
 	p.logger.With("action", "record.delete").Trace("removed records (recordRemoveOnStop=%t)", p.recordRemoveOnStop)
 	if p.recordRemoveOnStop {
+		cancelSet := make(map[string]bool, len(current))
+		for key := range current {
+			parts := strings.Split(key, ":")
+			if len(parts) != 2 {
+				continue
+			}
+			for _, targetDomain := range p.targetDomains() {
+				cancelSet[parts[0]+"."+targetDomain] = true
+			}
+		}
+		p.pending.Cancel(cancelSet)
+
 		removedCount := 0
 		for key, oldTarget := range p.lastKnownRecords {
 			if _, exists := current[key]; !exists {
@@ -969,29 +1024,25 @@ func (p *TailscaleProvider) processDevices() {
 					continue
 				}
 				hostname, recordType := parts[0], parts[1]
+				rem := tailscaleRemoval{hostname: hostname, recordType: recordType, target: oldTarget}
 				for _, targetDomain := range p.targetDomains() {
 					fqdn := hostname + "." + targetDomain
 					fqdnNoDot := strings.TrimSuffix(fqdn, ".")
 					realDomain := p.getParentDomainForFQDN(fqdnNoDot)
 					p.logger.With("action", "domain.route").Trace("real domain name '%s' for DNS provider (removal)", realDomain)
-
-					p.logMemberRemoved(fqdn)
-					routerState := domain.RouterState{
-						SourceType:           p.profileName,
-						Name:                 p.profileName,
-						Service:              oldTarget,
-						RecordType:           recordType,
-						ForceServiceAsTarget: true, // VPN providers always use Service IP as target
-					}
-
-					p.logger.With("action", "record.delete").Trace("processRecordRemoval(domain='%s', fqdn='%s', state=%+v)", realDomain, fqdn, routerState)
-					err := batchProcessor.ProcessRecordRemoval(realDomain, fqdn, routerState)
-					if err != nil {
-						p.logger.With("action", "record.reject", "device", fqdn).Error("remove DNS: %v", err)
-					} else {
-						state.Remove(realDomain, hostname, recordType)
-					}
+					rem.routes = append(rem.routes, tailRoute{fqdn: fqdn, realDomain: realDomain})
 				}
+				if p.recordRemoveAfter > 0 {
+					p.pending.Schedule(key, rem.fqdns(), rem, p.recordRemoveAfter)
+					p.logger.With("action", "record.keep", "device", hostname).Debug("keeping %s for %v", hostname, p.recordRemoveAfter)
+					continue
+				}
+				p.fireRemoval(batchProcessor, rem)
+			}
+		}
+		for _, due := range p.pending.CollectDue(time.Now()) {
+			if r, ok := due.Payload.(tailscaleRemoval); ok {
+				p.fireRemoval(batchProcessor, r)
 			}
 		}
 		if removedCount > 0 {

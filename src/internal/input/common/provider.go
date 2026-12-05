@@ -16,6 +16,7 @@ type ProviderOptions struct {
 	Interval           time.Duration
 	ProcessExisting    bool
 	RecordRemoveOnStop bool
+	RecordRemoveAfter  time.Duration
 	LogLevel           string
 	FilterConfig       FilterConfig
 	TLS                TLSConfig
@@ -33,6 +34,7 @@ func ParseProviderOptions(options map[string]string, defaults PollProviderOption
 		Interval:           parsed.Interval,
 		ProcessExisting:    parsed.ProcessExisting,
 		RecordRemoveOnStop: parsed.RecordRemoveOnStop,
+		RecordRemoveAfter:  parsed.RecordRemoveAfter,
 		LogLevel:           options["log_level"],
 		FilterConfig:       filterConfig,
 		TLS:                tlsConfig,
@@ -44,6 +46,7 @@ type BaseProvider struct {
 	interval           time.Duration
 	processExisting    bool
 	recordRemoveOnStop bool
+	recordRemoveAfter  time.Duration
 	filterConfig       FilterConfig
 	tlsConfig          TLSConfig
 	ctx                context.Context
@@ -69,6 +72,7 @@ func NewBaseProvider(providerType string, options ProviderOptions) *BaseProvider
 		interval:           options.Interval,
 		processExisting:    options.ProcessExisting,
 		recordRemoveOnStop: options.RecordRemoveOnStop,
+		recordRemoveAfter:  options.RecordRemoveAfter,
 		filterConfig:       options.FilterConfig,
 		tlsConfig:          options.TLS,
 		ctx:                ctx,

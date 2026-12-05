@@ -14,6 +14,7 @@ type PollProviderOptions struct {
 	Interval           time.Duration
 	ProcessExisting    bool
 	RecordRemoveOnStop bool
+	RecordRemoveAfter  time.Duration
 	Name               string
 }
 
@@ -35,6 +36,17 @@ func ParsePollProviderOptions(options map[string]string, defaults PollProviderOp
 	}
 	if v, ok := options["record_remove_on_stop"]; ok {
 		parsed.RecordRemoveOnStop = strings.ToLower(v) == "true" || v == "1"
+	}
+	if v, ok := options["record_remove_after"]; ok && v != "" {
+		removeAfter := v
+		if _, err := time.ParseDuration(removeAfter); err != nil {
+			if _, err2 := time.ParseDuration(removeAfter + "s"); err2 == nil {
+				removeAfter = removeAfter + "s"
+			}
+		}
+		if d, err := time.ParseDuration(removeAfter); err == nil && d >= 0 {
+			parsed.RecordRemoveAfter = d
+		}
 	}
 	if v, ok := options["name"]; ok && v != "" {
 		parsed.Name = v

@@ -57,6 +57,8 @@ type ZerotierProvider struct {
 	interval               time.Duration
 	processExisting        bool
 	recordRemoveOnStop     bool
+	recordRemoveAfter      time.Duration
+	pending                *common.RemovalTracker
 	useAddressAsFallback   bool                // Use address as hostname when name is empty
 	onlineTimeoutSeconds   int                 // Seconds to consider a member offline for ZeroTier Central
 	filterConfig           common.FilterConfig // Filter configuration
@@ -91,6 +93,14 @@ func NewProvider(options map[string]string, outputWriter domain.OutputWriter, ou
 	}
 	processExisting := options["process_existing"] == "true"
 	recordRemoveOnStop := options["record_remove_on_stop"] == "true"
+	var recordRemoveAfter time.Duration
+	if v := strings.TrimSpace(options["remove_after"]); v != "" {
+		if d, err := time.ParseDuration(v); err == nil && d > 0 {
+			recordRemoveAfter = d
+		} else if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			recordRemoveAfter = time.Duration(n) * time.Second
+		}
+	}
 	useAddressAsFallback := options["use_address_fallback"] == "true"
 	onlineTimeoutSeconds := 120 // Default to 120 seconds for online timeout
 	if v := options["online_timeout_seconds"]; v != "" {
@@ -206,6 +216,8 @@ func NewProvider(options map[string]string, outputWriter domain.OutputWriter, ou
 		interval:               interval,
 		processExisting:        processExisting,
 		recordRemoveOnStop:     recordRemoveOnStop,
+		recordRemoveAfter:      recordRemoveAfter,
+		pending:                common.NewRemovalTracker(),
 		useAddressAsFallback:   useAddressAsFallback,
 		onlineTimeoutSeconds:   onlineTimeoutSeconds,
 		filterConfig:           filterConfig,
@@ -393,10 +405,31 @@ func (p *ZerotierProvider) updateDNSEntries(currentEntries []DNSEntry, lastEntri
 		}
 	}
 
+	cancelSet := make(map[string]bool, len(current))
+	for key := range current {
+		if i := strings.LastIndex(key, ":"); i >= 0 {
+			cancelSet[key[:i]] = true
+		} else {
+			cancelSet[key] = true
+		}
+	}
+	p.pending.Cancel(cancelSet)
+
 	for key, entry := range last {
 		if _, exists := current[key]; !exists {
+			if p.recordRemoveAfter > 0 {
+				p.pending.Schedule(key, map[string]bool{entry.GetFQDN(): true}, entry, p.recordRemoveAfter)
+				p.logger.With("action", "record.keep", "member", entry.GetFQDN()).Debug("keeping %s for %v", entry.GetFQDN(), p.recordRemoveAfter)
+				continue
+			}
 			p.logMemberRemoved(entry.GetFQDN())
 			p.publishEntry(batchProcessor, entry, true)
+		}
+	}
+	for _, due := range p.pending.CollectDue(time.Now()) {
+		if e, ok := due.Payload.(DNSEntry); ok {
+			p.logMemberRemoved(e.GetFQDN())
+			p.publishEntry(batchProcessor, e, true)
 		}
 	}
 

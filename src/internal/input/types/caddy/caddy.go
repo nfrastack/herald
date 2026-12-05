@@ -26,6 +26,7 @@ type CaddyProvider struct {
 	apiURL        string
 	interval      time.Duration
 	opts          common.PollProviderOptions
+	pending       *common.RemovalTracker
 	running       bool
 	lastHosts     map[string]domain.RouterState
 	logPrefix     string
@@ -86,6 +87,7 @@ func NewProvider(profileName string, config map[string]any, outputWriter domain.
 		apiURL:       apiURL,
 		interval:     parsed.Interval,
 		opts:         parsed,
+		pending:      common.NewRemovalTracker(),
 		logPrefix:    logPrefix,
 		options:      options,
 		logger:       scopedLogger,
@@ -163,6 +165,17 @@ func (p *CaddyProvider) getParentDomainForFQDN(fqdn string) string {
 	return bestMatch
 }
 
+func (p *CaddyProvider) fireRemoval(bp *domain.BatchProcessor, r domain.RouterState) {
+	fqdnNoDot := strings.TrimSuffix(r.Name, ".")
+	p.logger.With("action", "record.delete", "fqdn", fqdnNoDot).Info("removed (A)")
+	realDomain := p.getParentDomainForFQDN(fqdnNoDot)
+	p.logger.With("action", "domain.match", "domain", realDomain).Trace("real domain name for DNS provider")
+	p.logger.With("action", "record.delete", "domain", realDomain, "fqdn", fqdnNoDot).Trace("ProcessRecordRemoval: %+v", r)
+	if err := bp.ProcessRecordRemoval(realDomain, fqdnNoDot, r); err != nil {
+		p.logger.With("action", "record.delete", "fqdn", fqdnNoDot).Error("remove DNS: %v", err)
+	}
+}
+
 func (p *CaddyProvider) processCaddy() {
 	isInitialLoad := len(p.lastHosts) == 0
 	hosts, err := p.readCaddy()
@@ -206,26 +219,26 @@ func (p *CaddyProvider) processCaddy() {
 			}
 		}
 	}
+	cancelSet := make(map[string]bool, len(current))
+	for key := range current {
+		cancelSet[strings.TrimSuffix(key, ":A")] = true
+	}
+	p.pending.Cancel(cancelSet)
 	if p.opts.RecordRemoveOnStop {
 		for key, old := range p.lastHosts {
 			if _, ok := current[key]; !ok {
-				fqdn := old.Name
-				fqdnNoDot := strings.TrimSuffix(fqdn, ".")
-				p.logger.With("action", "record.delete", "fqdn", fqdnNoDot).Info("removed (A)")
-				realDomain := p.getParentDomainForFQDN(fqdnNoDot)
-				p.logger.With("action", "domain.match", "domain", realDomain).Trace("real domain name for DNS provider")
-				state := domain.RouterState{
-					SourceType: p.opts.Name,
-					Name:       p.opts.Name,
-					Service:    old.Service,
-					RecordType: "A",
+				if p.opts.RecordRemoveAfter > 0 {
+					p.pending.Schedule(key, map[string]bool{old.Name: true}, old, p.opts.RecordRemoveAfter)
+					p.logger.With("action", "record.keep", "fqdn", strings.TrimSuffix(old.Name, ".")).Debug("keeping %s for %v", strings.TrimSuffix(old.Name, "."), p.opts.RecordRemoveAfter)
+					continue
 				}
-				p.logger.With("action", "record.delete", "domain", realDomain, "fqdn", fqdnNoDot).Trace("ProcessRecordRemoval: %+v", state)
-				err := batchProcessor.ProcessRecordRemoval(realDomain, fqdnNoDot, state)
-				if err != nil {
-					p.logger.With("action", "record.delete", "fqdn", fqdnNoDot).Error("remove DNS: %v", err)
-				}
+				p.fireRemoval(batchProcessor, old)
 			}
+		}
+	}
+	for _, due := range p.pending.CollectDue(time.Now()) {
+		if r, ok := due.Payload.(domain.RouterState); ok {
+			p.fireRemoval(batchProcessor, r)
 		}
 	}
 	p.lastHosts = current

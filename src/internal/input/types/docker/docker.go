@@ -76,6 +76,7 @@ type DockerProvider struct {
 	options               map[string]any
 	profileName           string
 	recordRemoveOnStop    bool
+	recordRemoveAfter     time.Duration
 	running               bool
 	swarmMode             bool
 	opts                  common.PollProviderOptions
@@ -86,6 +87,8 @@ type DockerProvider struct {
 	recordsMu             sync.Mutex
 	containerRecords      map[string][]DNSEntry
 	containerRemoveOnStop map[string]bool
+	containerRemoveAfter  map[string]time.Duration
+	pending               *common.RemovalTracker
 	seenMu                sync.Mutex
 	pollInterval          time.Duration
 	watchdogMu            sync.Mutex
@@ -396,6 +399,7 @@ func NewProviderFromStructured(options map[string]any, outputWriter domain.Outpu
 		Interval:           30 * time.Second,
 		ProcessExisting:    false,
 		RecordRemoveOnStop: false,
+		RecordRemoveAfter:  0,
 		Name:               "docker",
 	})
 
@@ -507,6 +511,8 @@ func NewProviderFromStructured(options map[string]any, outputWriter domain.Outpu
 		removalCache:          make(map[string]time.Time),
 		containerRecords:      make(map[string][]DNSEntry),
 		containerRemoveOnStop: make(map[string]bool),
+		containerRemoveAfter:  make(map[string]time.Duration),
+		pending:               common.NewRemovalTracker(),
 		pollInterval:          pollInterval,
 		outputWriter:          outputWriter,
 		outputSyncer:          outputSyncer,
@@ -572,6 +578,7 @@ func NewProviderFromStructured(options map[string]any, outputWriter domain.Outpu
 	provider.swarmMode = config.SwarmMode
 	provider.exposeContainers = config.ExposeContainers
 	provider.recordRemoveOnStop = parsed.RecordRemoveOnStop
+	provider.recordRemoveAfter = parsed.RecordRemoveAfter
 
 	scopedLogger.With("action", "input.filter").Debug("filter config with %d filters", len(filterConfig.Filters))
 	for i, filter := range filterConfig.Filters {
@@ -924,6 +931,10 @@ func (p *DockerProvider) pollContainers() {
 		}
 		p.removeContainerRecords(id)
 	}
+	if due := p.collectDue(time.Now()); len(due) > 0 {
+		p.logger.With("action", "record.delete").Debug("removing %d expired kept DNS entries", len(due))
+		p.processDNSEntries(due, true)
+	}
 }
 
 func (p *DockerProvider) handleContainerEvent(ctx context.Context, event events.Message) {
@@ -1041,6 +1052,67 @@ func (p *DockerProvider) processSpecificContainer(containerID string) {
 	}
 }
 
+func pendingFQDNs(entries []DNSEntry) map[string]bool {
+	out := make(map[string]bool, len(entries))
+	for _, e := range entries {
+		f := e.Hostname
+		if f == "" || f == "@" {
+			f = e.Domain
+		} else {
+			f = f + "." + e.Domain
+		}
+		out[f] = true
+	}
+	return out
+}
+
+func (p *DockerProvider) parseRemoveAfterLabel(name string, labels map[string]string) (time.Duration, bool) {
+	raw, ok := labels["nfrastack.herald.record.remove_after"]
+	if !ok || strings.TrimSpace(raw) == "" {
+		return 0, false
+	}
+	raw = strings.TrimSpace(raw)
+	if d, err := time.ParseDuration(raw); err == nil {
+		if d < 0 {
+			p.logger.With("action", "record.skip", "container", name).Warn("container '%s' has negative 'nfrastack.herald.record.remove_after=%s' label, ignoring", name, raw)
+			return 0, false
+		}
+		return d, true
+	}
+	if n, err := strconv.Atoi(raw); err == nil && n >= 0 {
+		return time.Duration(n) * time.Second, true
+	}
+	p.logger.With("action", "record.skip", "container", name).Warn("container '%s' has invalid 'nfrastack.herald.record.remove_after=%s' label (want Go duration), ignoring", name, raw)
+	return 0, false
+}
+
+func (p *DockerProvider) cachedRemoveAfter(containerID string) (time.Duration, bool) {
+	p.recordsMu.Lock()
+	defer p.recordsMu.Unlock()
+	d, ok := p.containerRemoveAfter[containerID]
+	return d, ok
+}
+
+func (p *DockerProvider) schedulePending(id string, entries []DNSEntry, after time.Duration) {
+	p.pending.Schedule(id, pendingFQDNs(entries), entries, after)
+}
+
+func (p *DockerProvider) cancelPending(fqdns map[string]bool) {
+	if n := p.pending.Cancel(fqdns); n > 0 {
+		p.logger.With("action", "record.keep", "count", n).Debug("cancelled %d pending removals (records republished)", n)
+	}
+}
+
+func (p *DockerProvider) collectDue(now time.Time) []DNSEntry {
+	var due []DNSEntry
+	for _, pr := range p.pending.CollectDue(now) {
+		if entries, ok := pr.Payload.([]DNSEntry); ok {
+			due = append(due, entries...)
+		}
+	}
+	return due
+}
+
 func (p *DockerProvider) removeOnStopLabel(name string, labels map[string]string) (bool, bool) {
 	raw, ok := labels["nfrastack.herald.record.remove_on_stop"]
 	if !ok || strings.TrimSpace(raw) == "" {
@@ -1055,6 +1127,18 @@ func (p *DockerProvider) removeOnStopLabel(name string, labels map[string]string
 		p.logger.With("action", "record.skip", "container", name).Warn("container '%s' has invalid 'nfrastack.herald.record.remove_on_stop=%s' label (want true/false), using provider default", name, raw)
 		return false, false
 	}
+}
+
+func (p *DockerProvider) resolveRemoveAfter(containerID, name string, labels map[string]string) time.Duration {
+	if labels != nil {
+		if d, ok := p.parseRemoveAfterLabel(name, labels); ok {
+			return d
+		}
+	}
+	if d, ok := p.cachedRemoveAfter(containerID); ok {
+		return d
+	}
+	return p.recordRemoveAfter
 }
 
 func (p *DockerProvider) labelOrDefault(name string, labels map[string]string) bool {
@@ -1103,9 +1187,20 @@ func (p *DockerProvider) removeContainerRecords(containerID string) {
 			p.logger.With("action", "record.skip", "id", containerID[:12]).Debug("keeping %d cached DNS entries for container %s (remove_on_stop=false)", len(entries), containerID[:12])
 			return
 		}
+		if ra := p.resolveRemoveAfter(containerID, "", nil); ra > 0 {
+			p.schedulePending(containerID, entries, ra)
+			p.recordsMu.Lock()
+			delete(p.containerRecords, containerID)
+			delete(p.containerRemoveOnStop, containerID)
+			delete(p.containerRemoveAfter, containerID)
+			p.recordsMu.Unlock()
+			p.logger.With("action", "record.keep", "id", containerID[:12]).Debug("keeping %d cached DNS entries for container %s for %s", len(entries), containerID[:12], ra)
+			return
+		}
 		p.recordsMu.Lock()
 		delete(p.containerRecords, containerID)
 		delete(p.containerRemoveOnStop, containerID)
+		delete(p.containerRemoveAfter, containerID)
 		p.recordsMu.Unlock()
 		p.logger.With("action", "record.delete", "id", containerID[:12]).Warn("could not inspect container %s for cleanup, removing %d cached DNS entries: %v", containerID[:12], len(entries), err)
 		p.processDNSEntries(entries, true)
@@ -1117,21 +1212,37 @@ func (p *DockerProvider) removeContainerRecords(containerID string) {
 		p.logger.With("action", "record.skip", "container", containerName).With("id", containerID[:12]).Debug("keeping DNS records for container '%s' (%s) (remove_on_stop=false)", containerName, containerID[:12])
 		return
 	}
+
+	entries := p.extractDNSEntriesFromContainer(container)
+	if len(entries) == 0 {
+		p.logger.With("action", "record.skip", "container", containerName).Debug("no DNS entries for container %s cleanup", containerName)
+		p.recordsMu.Lock()
+		delete(p.containerRecords, containerID)
+		delete(p.containerRemoveOnStop, containerID)
+		delete(p.containerRemoveAfter, containerID)
+		p.recordsMu.Unlock()
+		return
+	}
+	if ra := p.resolveRemoveAfter(containerID, containerName, container.Config.Labels); ra > 0 {
+		p.schedulePending(containerID, entries, ra)
+		p.recordsMu.Lock()
+		delete(p.containerRecords, containerID)
+		delete(p.containerRemoveOnStop, containerID)
+		delete(p.containerRemoveAfter, containerID)
+		p.recordsMu.Unlock()
+		p.logger.With("action", "record.keep", "container", containerName).With("id", containerID[:12]).Debug("keeping %d DNS entries for container '%s' (%s) for %s", len(entries), containerName, containerID[:12], ra)
+		return
+	}
 	p.logger.With("action", "record.delete", "container", containerName).With("id", containerID[:12]).Debug("DNS records for container: %s (%s)", containerName, containerID[:12])
 
 	p.recordsMu.Lock()
 	delete(p.containerRecords, containerID)
 	delete(p.containerRemoveOnStop, containerID)
+	delete(p.containerRemoveAfter, containerID)
 	p.recordsMu.Unlock()
 
-	entries := p.extractDNSEntriesFromContainer(container)
-
-	if len(entries) > 0 {
-		p.logger.With("action", "record.delete", "container", containerName).Info("%d DNS entries for container %s", len(entries), containerName)
-		p.processDNSEntries(entries, true)
-	} else {
-		p.logger.With("action", "record.skip", "container", containerName).Debug("no DNS entries for container %s cleanup", containerName)
-	}
+	p.logger.With("action", "record.delete", "container", containerName).Info("%d DNS entries for container %s", len(entries), containerName)
+	p.processDNSEntries(entries, true)
 }
 
 func (p *DockerProvider) processRunningContainers(ctx context.Context) {
@@ -1263,12 +1374,23 @@ func (p *DockerProvider) processContainer(ctx context.Context, containerID strin
 
 	p.recordsMu.Lock()
 	p.containerRecords[containerID] = entries
-	if v, ok := p.removeOnStopLabel(containerName, container.Config.Labels); ok {
-		p.containerRemoveOnStop[containerID] = v
+	rosVal, rosSet := p.removeOnStopLabel(containerName, container.Config.Labels)
+	if rosSet {
+		p.containerRemoveOnStop[containerID] = rosVal
 	} else {
 		delete(p.containerRemoveOnStop, containerID)
 	}
+	removeAfter, hasRemoveAfter := p.parseRemoveAfterLabel(containerName, container.Config.Labels)
+	if hasRemoveAfter {
+		if removeAfter > 0 && rosSet && !rosVal {
+			p.logger.With("action", "record.keep", "container", containerName).Warn("container '%s' sets both remove_after and remove_on_stop=false, keeping records (remove_on_stop wins)", containerName)
+		}
+		p.containerRemoveAfter[containerID] = removeAfter
+	} else {
+		delete(p.containerRemoveAfter, containerID)
+	}
 	p.recordsMu.Unlock()
+	p.cancelPending(pendingFQDNs(entries))
 
 	if len(entries) > 0 {
 		p.processDNSEntries(entries, false)

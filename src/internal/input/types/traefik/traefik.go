@@ -68,8 +68,9 @@ type TraefikProvider struct {
 	initialPollDone bool // Track if initial poll is complete
 
 	opts         common.PollProviderOptions // Add parsed options struct
-	outputWriter domain.OutputWriter        // Injected dependency
-	outputSyncer domain.OutputSyncer        // Injected dependency
+	pending      *common.RemovalTracker
+	outputWriter domain.OutputWriter // Injected dependency
+	outputSyncer domain.OutputSyncer // Injected dependency
 
 	logger *log.ScopedLogger // provider-specific logger
 
@@ -357,6 +358,7 @@ func NewProviderFromStructured(options map[string]any) (Provider, error) {
 		filterConfig:    filterConfig,
 		initialPollDone: false,
 		opts:            parsed,
+		pending:         common.NewRemovalTracker(),
 		logger:          scopedLogger,
 		outputWriter:    nil, // Will be set by SetDomainConfigs
 		outputSyncer:    nil, // Will be set by SetDomainConfigs
@@ -560,6 +562,7 @@ func NewProvider(options map[string]string, outputWriter domain.OutputWriter, ou
 		filterConfig:    filterConfig,
 		initialPollDone: false,
 		opts:            parsed,
+		pending:         common.NewRemovalTracker(),
 		logger:          scopedLogger,
 		outputWriter:    outputWriter,
 		outputSyncer:    outputSyncer,
@@ -897,8 +900,23 @@ func (p *TraefikProvider) pollRouters() error {
 		if _, exists := currentMap[name]; !exists {
 			p.logger.With("action", "provider.event").Info("removed: %s", name)
 			if p.opts.RecordRemoveOnStop {
-				p.processRouterRemove(p.routerCache[name])
+				prev := p.routerCache[name]
+				fqdns := make(map[string]bool)
+				for _, h := range util.ExtractHostsFromRule(prev.Rule) {
+					fqdns[strings.TrimSuffix(h, ".")] = true
+				}
+				if p.opts.RecordRemoveAfter > 0 {
+					p.pending.Schedule(name, fqdns, prev, p.opts.RecordRemoveAfter)
+					p.logger.With("action", "record.keep", "router", name).Debug("keeping %s for %v", name, p.opts.RecordRemoveAfter)
+					continue
+				}
+				p.processRouterRemove(prev)
 			}
+		}
+	}
+	for _, due := range p.pending.CollectDue(time.Now()) {
+		if st, ok := due.Payload.(domain.RouterState); ok {
+			p.processRouterRemove(st)
 		}
 	}
 
@@ -907,6 +925,11 @@ func (p *TraefikProvider) pollRouters() error {
 }
 
 func (t *TraefikProvider) processRouterAdd(state domain.RouterState) {
+	cancelSet := make(map[string]bool)
+	for _, h := range util.ExtractHostsFromRule(state.Rule) {
+		cancelSet[strings.TrimSuffix(h, ".")] = true
+	}
+	t.pending.Cancel(cancelSet)
 	batchProcessor := domain.NewBatchProcessor(t.logPrefix, t.outputWriter, t.outputSyncer)
 
 	hostnames := util.ExtractHostsFromRule(state.Rule)
