@@ -3,14 +3,15 @@
    ### Added
     - add anonymous usage stats
     - add audit log (supporter)
+    - add record propogation verfication routines (supporter)
     - add version check
-    - add record verfication routines (supporter)
     - (input) add remove_after grace period to all poll providers to avoid flapping
-    - (input) add podman input type with polling discovery
-    - (input/docker|docker) add nfrastack.herald.output_profile label for output override per container (supporter)
-    - (input/docker|docker) add nfrastack.herald.record.remove_after label delaying stop removal by a grace period
-    - (input/docker|docker) add nfrastack.herald.domain label to override domain config
-    - (input/docker|docker) add nfrastack.herald.record.remove_on_stop label overriding record_remove_on_stop per container
+    - (input/docker|podman) add domain label to override domain config
+    - (input/docker|podman) add record.remove_on_stop label overriding record_remove_on_stop per container
+    - (input/docker|podman) add record.remove_after label delaying stop removal by a grace period
+container (supporter)
+    - (input/docker|podman) add output_profile label for output override per container
+    - (input/podman) add input type with polling discovery
 
 
 ## 3.0.0 2026-11-30 <code at nfrastack dot com>

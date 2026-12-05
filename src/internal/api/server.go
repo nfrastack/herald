@@ -9,7 +9,6 @@ import (
 	"github.com/nfrastack/herald/internal/log"
 	"github.com/nfrastack/herald/internal/output"
 	"github.com/nfrastack/herald/internal/output/types/common"
-	"github.com/nfrastack/herald/internal/output/types/dns"
 	"github.com/nfrastack/herald/internal/state"
 	"github.com/nfrastack/herald/internal/util"
 
@@ -25,7 +24,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"path"
 	"strings"
 	"sync"
 	"time"
@@ -148,7 +146,7 @@ func (s *APIServer) aggregateAndWriteWithRemovals(connID, uploadClientID string,
 				if record == nil {
 					continue
 				}
-				routedProfile := outputProfileForRecord(prof, domainName, record.Type, record.Target, record.Source)
+				routedProfile := outputProfileFor(prof, domainName)
 				snapshotsByProfile[routedProfile] = append(snapshotsByProfile[routedProfile], snapshotRecord{
 					domain:    domainName,
 					hostname:  record.Hostname,
@@ -213,21 +211,6 @@ func (s *APIServer) aggregateAndWriteWithRemovals(connID, uploadClientID string,
 					} else {
 						aggLog.With("action", "output.write").Error("profile '%s' not found in configuration, skipping removal of %s.%s", routedName, hostname, domain)
 						continue
-					}
-					if uploadProf.InternalOutput != "" && uploadProf.InternalOutput != routedName && (recordType == "A" || recordType == "AAAA") {
-						removalProfiles[uploadProf.InternalOutput] = true
-						if ip := outputManager.GetProfile(uploadProf.InternalOutput); ip != nil {
-							_ = ip.RemoveRecord(domain, hostname, recordType)
-						}
-					}
-					for _, sourceRouted := range uploadProf.SourceOutputs {
-						if sourceRouted == "" || sourceRouted == routedName || sourceRouted == uploadProf.InternalOutput {
-							continue
-						}
-						removalProfiles[sourceRouted] = true
-						if sp := outputManager.GetProfile(sourceRouted); sp != nil {
-							_ = sp.RemoveRecord(domain, hostname, recordType)
-						}
 					}
 				} else {
 					for outputProfile := range snapshotsByProfile {
@@ -569,47 +552,11 @@ func outputProfileFor(prof config.APIClientProfile, domain string) string {
 	return "default"
 }
 
-func sourceProfileFor(prof config.APIClientProfile, source string) string {
-	if source == "" || len(prof.SourceOutputs) == 0 {
-		return ""
-	}
-	if routed, ok := prof.SourceOutputs[source]; ok && routed != "" {
-		return routed
-	}
-	for pattern, routed := range prof.SourceOutputs {
-		if routed == "" {
-			continue
-		}
-		if ok, err := path.Match(pattern, source); err == nil && ok {
-			return routed
-		}
-	}
-	return ""
-}
-
-func outputProfileForRecord(prof config.APIClientProfile, domain, recordType, target, source string) string {
-	if routed := sourceProfileFor(prof, source); routed != "" {
-		return routed
-	}
-	if (recordType == "A" || recordType == "AAAA") && prof.InternalOutput != "" && dns.InternalTarget(target) {
-		return prof.InternalOutput
-	}
-	return outputProfileFor(prof, domain)
-}
-
 func (s *APIServer) initializeAPIOutputProfiles(outputConfigs map[string]any) error {
 	profilesNeeded := make(map[string]bool)
 	for _, profile := range s.profiles {
 		if profile.OutputProfile != "" {
 			profilesNeeded[profile.OutputProfile] = true
-		}
-		if profile.InternalOutput != "" {
-			profilesNeeded[profile.InternalOutput] = true
-		}
-		for _, routed := range profile.SourceOutputs {
-			if routed != "" {
-				profilesNeeded[routed] = true
-			}
 		}
 	}
 
@@ -803,11 +750,9 @@ func StartAPIServer(apiConfig *config.APIConfig) error {
 				return fmt.Errorf("client '%s' has empty token", clientID)
 			}
 			resolvedProfiles[clientID] = config.APIClientProfile{
-				Token:          token,
-				OutputProfile:  profile.OutputProfile,
-				InternalOutput: profile.InternalOutput,
-				SourceOutputs:  profile.SourceOutputs,
-				Domains:        expandSecretList(profile.Domains),
+				Token:         token,
+				OutputProfile: profile.OutputProfile,
+				Domains:       expandSecretList(profile.Domains),
 			}
 
 			server.logger.With("action", "client.connect").Debug("profile: %s -> %s (token: %s)", clientID, profile.OutputProfile, util.MaskSensitiveValue(token))

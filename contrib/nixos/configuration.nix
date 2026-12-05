@@ -354,10 +354,6 @@
           server1 = {
             token = "server1-secret-token";
             output_profile = "zone_files";
-            # internal_output = "local_only";
-            # source_outputs = {  # keys are input names on the client host (globs allowed)
-            #   "docker_int" = "local_only";
-            # };
           };
           server2 = {
             token = "server2-secret-token";

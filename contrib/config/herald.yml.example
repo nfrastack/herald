@@ -208,6 +208,15 @@ outputs:
     # reassert_interval: 24h
     # allow_replace: false  # required with overwrite for cross-type replace (delete+recreate resets created_on)
     log_level: info
+    # test:                   # <Supporter> post-write propagation checks (not TLS verify)
+      # check: true
+      # resolvers: [1.1.1.1, 8.8.8.8]
+      # check_after: 5s       # grace period for provider commit lag
+      # interval: 5s          # poll cadence
+      # timeout: 90s          # give up after this
+      # retries: 2            # full re-check cycles after a timeout
+      # retry_after: 60s      # wait between cycles
+      # on_fail: keep         # keep|revert (remove the record)
 
   # External hook for anything without a native provider
   # Placeholders: {action} (write/delete), {domain}, {name}, {fqdn}, {type}, {target}, {ttl}, {source}, {comment}, {profile}.
@@ -502,9 +511,6 @@ api:
       token: "server1-secret-token"
       output_profile: "zone_file"
       # domains: ["example.com"]       # reject uploads for other domains
-      # internal_output: "local_only"  # split-tunnel fallback: A/AAAA with private/non routable targets go here
-      # source_outputs:                # split-tunnel primary: keys are input names on the SENDING host
-      #   docker_int: "local_only"     # (eg its docker_int input) globs allowed. See https://nfrastack.com/herald/guides/api-server.
     server2:
       # token: env://SERVER2_API_TOKEN
       token: "server2-secret-token"

@@ -245,7 +245,7 @@ Here are the available options for the NixOS module (services.herald):
   * `endpoint` (str): HTTP endpoint path (default: "/api/dns").
   * `client_expiry` (str): In memory client last payload caching (default: "10m").
   * `log_level` (str): API server log level override.
-  * `profiles` (attrs): Client authentication profiles (`token`, `output_profile`, optional `domains` allowlist, optional `source_outputs` to route records by sender input, and optional `internal_output` fallback for private A/AAAA targets).
+  * `profiles` (attrs): Client authentication profiles (`token`, `output_profile`, optional `domains` allowlist).
   * `tls` (attrs): TLS configuration for HTTPS.
 * `include` (str or list): Additional YAML configuration files to include.
 
