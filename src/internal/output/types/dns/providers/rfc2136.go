@@ -200,7 +200,7 @@ func rfc2136RemoveRRSet(fqdn, recordType string) (dnsmsg.RR, error) {
 	return &dnsmsg.ANY{Hdr: dnsmsg.RR_Header{Name: fqdn, Ttl: 0, Rrtype: rtype, Class: dnsmsg.ClassANY}}, nil
 }
 
-func (p *RFC2136Provider) write(domain, recordType, name, target string, ttl int) error {
+func (p *RFC2136Provider) writeRecord(domain, recordType, name, target string, ttl int) error {
 	zone := rfc2136FQDN("", domain)
 	if err := p.ensureAuthoritative(zone); err != nil {
 		return err
@@ -234,7 +234,7 @@ func (p *RFC2136Provider) CreateOrUpdateRecord(domain, recordType, name, target 
 }
 
 func (p *RFC2136Provider) CreateOrUpdateRecordWithSource(domain, recordType, name, target string, ttl int, proxied bool, comment, source string, overwrite bool) error {
-	if err := p.write(domain, recordType, name, target, ttl); err != nil {
+	if err := p.writeRecord(domain, recordType, name, target, ttl); err != nil {
 		p.Logger.With("action", "record.sync", "source", source).Warn("write %s.%s %s failed: %v", name, domain, recordType, err)
 		return err
 	}

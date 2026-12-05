@@ -2,6 +2,7 @@
 
    ### Added
     - add anonymous usage stats
+    - add audit log (supporter)
     - add version check
     - (input/docker) add poll_interval polling as backstop for no events
     - (input) add podman input type with polling discovery

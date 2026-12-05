@@ -26,11 +26,11 @@ import (
 
 	"github.com/miekg/dns"
 
-	agplaudit "github.com/nfrastack/herald/internal/audit"
 	"github.com/nfrastack/herald/internal/config"
 	"github.com/nfrastack/herald/internal/log"
 	"github.com/nfrastack/herald/internal/output"
 	agplverify "github.com/nfrastack/herald/internal/verify"
+	supaudit "github.com/nfrastack/herald/supported/audit"
 )
 
 var verifyLog = log.NewScopedLogger("[verify]", "")
@@ -363,7 +363,7 @@ func revert(r agplverify.Request, reason string) {
 }
 
 func audit(r agplverify.Request, errDetail string) {
-	agplaudit.Record(agplaudit.Entry{
+	supaudit.Record(supaudit.Entry{
 		Actor: r.Source, Action: "verify",
 		Domain: r.Domain, Hostname: r.Hostname, RecordType: r.RecordType,
 		Target: r.Target, Outputs: []string{r.Profile}, Error: errDetail,

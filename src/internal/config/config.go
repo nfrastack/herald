@@ -25,6 +25,7 @@ type ConfigFile struct {
 	Outputs         map[string]any                 `yaml:"outputs" json:"outputs"`
 	API             *APIConfig                     `yaml:"api" json:"api"`
 	StateDir        string                         `yaml:"state_dir" json:"state_dir"`
+	Audit           map[string]any                 `yaml:"audit,omitempty" json:"audit,omitempty"`
 	Stats           *StatsConfig                   `yaml:"stats,omitempty" json:"stats,omitempty"`
 	CheckNewVersion *CheckNewVersionConfig         `yaml:"check_new_version,omitempty" json:"check_new_version,omitempty"`
 	License         *LicenseConfig                 `yaml:"license,omitempty" json:"license,omitempty"`

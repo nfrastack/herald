@@ -5,7 +5,6 @@
 package output
 
 import (
-	"github.com/nfrastack/herald/internal/audit"
 	"github.com/nfrastack/herald/internal/log"
 	"github.com/nfrastack/herald/internal/stats"
 
@@ -14,6 +13,27 @@ import (
 )
 
 var mgrLog = log.NewScopedLogger("[output/manager]", "")
+
+type Mutation struct {
+	Source     string // input profile / actor that caused the change
+	Op         string // "write" or "remove"
+	Domain     string
+	Hostname   string
+	RecordType string
+	Target     string
+	TTL        int
+	Profiles   []string
+	Error      string
+}
+
+var MutationHook func(Mutation)
+
+func notifyMutation(m Mutation) {
+	if MutationHook == nil {
+		return
+	}
+	MutationHook(m)
+}
 
 func (om *OutputManager) WriteRecordToOutputs(allowedOutputs []string, domain, hostname, target, recordType string, ttl int, source string, proxied bool, overwrite bool) error {
 	om.mutex.RLock()
@@ -51,10 +71,10 @@ func (om *OutputManager) WriteRecordToOutputs(allowedOutputs []string, domain, h
 	}
 
 	if writtenCount > 0 || len(errors) > 0 {
-		audit.Record(audit.Entry{
-			Actor: source, Action: "write",
+		notifyMutation(Mutation{
+			Source: source, Op: "write",
 			Domain: domain, Hostname: hostname, RecordType: recordType,
-			Target: target, TTL: ttl, Outputs: allowedOutputs,
+			Target: target, TTL: ttl, Profiles: allowedOutputs,
 			Error: strings.Join(errors, "; "),
 		})
 	}
@@ -111,10 +131,10 @@ func (om *OutputManager) RemoveRecordFromOutputs(allowedOutputs []string, domain
 	}
 
 	if removedCount > 0 {
-		audit.Record(audit.Entry{
-			Actor: source, Action: "remove",
+		notifyMutation(Mutation{
+			Source: source, Op: "remove",
 			Domain: domain, Hostname: hostname, RecordType: recordType,
-			Outputs: allowedOutputs,
+			Profiles: allowedOutputs,
 		})
 	}
 

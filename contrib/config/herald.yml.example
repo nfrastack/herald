@@ -22,6 +22,15 @@ general:
 # check_new_version:
   # enabled: true             # HERALD_CHECK_NEW_VERSION=false opts out
 
+# Audit log (Supporter only)
+# audit:
+  # enabled: true             # false disables the log entirely
+  # format: both              # json|text|both — <name>.log JSON lines, <name>.txt key=value lines
+  # path: ""                  # log directory (default: state_dir)
+  # filename: audit           # base name without extension
+  # rotation: daily           # never|daily|weekly|monthly
+  # retain: 90d               # keep rotated files this long (d/w/h, 0 = forever)
+  # mode: "0600"              # file mode for created log files
 
 # Supporter license (optional)  Also read from HERALD_LICENSE, ./herald.lic, or /etc/herald.lic.
 # Values accept an inline string, file:// path, env:// indirection,  or base64 encoded string
