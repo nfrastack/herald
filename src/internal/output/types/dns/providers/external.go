@@ -147,5 +147,55 @@ func (p *ExternalProvider) Validate() error {
 	if _, err := exec.LookPath(p.command[0]); err != nil {
 		return fmt.Errorf("external provider command not executable: %v", err)
 	}
+	if err := checkShebang(p.command[0]); err != nil {
+		return err
+	}
+	return nil
+}
+
+func checkShebang(path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return fmt.Errorf("external provider script unreadable '%s': %v", path, err)
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return fmt.Errorf("external provider script unreadable '%s': %v", path, err)
+	}
+	if fi.IsDir() {
+		return fmt.Errorf("external provider command '%s' is a directory, not an executable", path)
+	}
+	first := make([]byte, 1024)
+	n, _ := f.Read(first)
+	line := strings.TrimRight(string(first[:n]), "\r\n")
+	if idx := strings.IndexByte(line, '\n'); idx >= 0 {
+		line = line[:idx]
+	}
+	if !strings.HasPrefix(line, "#!") {
+		return nil
+	}
+	fields := strings.Fields(strings.TrimSpace(strings.TrimPrefix(line, "#!")))
+	if len(fields) == 0 {
+		return fmt.Errorf("external provider script '%s' has an empty shebang line", path)
+	}
+	interp := fields[0]
+	args := fields[1:]
+	if base := interp[strings.LastIndex(interp, "/")+1:]; base == "env" {
+		interp = ""
+		for _, a := range args {
+			if strings.HasPrefix(a, "-") {
+				continue
+			}
+			interp = a
+			break
+		}
+		if interp == "" {
+			return fmt.Errorf("external provider script '%s' has an env shebang with no interpreter", path)
+		}
+	}
+	if _, err := exec.LookPath(interp); err != nil {
+		return fmt.Errorf("external provider script '%s' needs interpreter '%s', not found on this system: %v", path, interp, err)
+	}
 	return nil
 }
