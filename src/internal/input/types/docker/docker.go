@@ -823,6 +823,21 @@ func (p *DockerProvider) reconcileLoop() {
 	}
 }
 
+func qualifyHostname(hostValue, pinnedDomain string) string {
+	if pinnedDomain == "" {
+		return hostValue
+	}
+	hv := strings.TrimSuffix(hostValue, ".")
+	switch {
+	case hv == pinnedDomain:
+		return pinnedDomain
+	case strings.HasSuffix(hv, "."+pinnedDomain):
+		return hostValue
+	default:
+		return hv + "." + pinnedDomain
+	}
+}
+
 func (p *DockerProvider) matchDomain(fqdn string) (string, string) {
 	if !scope.Allowed(p.profileName, fqdn) {
 		p.logger.With("action", "domain.skip").Warn("provider '%s' out of scope for '%s', skipping (allowed_domains)", p.profileName, fqdn)
@@ -1627,15 +1642,18 @@ func (p *DockerProvider) extractDNSEntriesFromContainer(container dcontainer.Ins
 		p.logger.With("action", "record.skip", "container", containerName).Debug("no hostname/domain for container '%s', skipping", containerName)
 		return entries
 	}
+	pinnedDomain := strings.TrimSpace(labels["nfrastack.herald.domain"])
 	for _, hostValue := range hostValues {
 		p.logger.With("action", "domain.match", "container", containerName).Verbose("label '%s=%s' for hostname/domain extraction on container '%s'", hostSource, hostValue, containerName)
 
-		if !strings.Contains(hostValue, ".") {
+		candidate := qualifyHostname(hostValue, pinnedDomain)
+
+		if !strings.Contains(candidate, ".") {
 			p.logger.With("action", "domain.skip", "container", containerName).Debug("host value '%s' has no domain part (no dots found), skipping container '%s'", hostValue, containerName)
 			continue
 		}
 
-		parts := strings.Split(hostValue, ".")
+		parts := strings.Split(candidate, ".")
 		if len(parts) < 2 {
 			p.logger.With("action", "domain.skip", "container", containerName).Debug("host value '%s' does not have enough parts for domain extraction, skipping container '%s'", hostValue, containerName)
 			continue
@@ -1646,16 +1664,16 @@ func (p *DockerProvider) extractDNSEntriesFromContainer(container dcontainer.Ins
 			hostname = "@"
 		}
 
-		p.logger.With("action", "domain.match").Debug("from FQDN '%s': hostname='%s', domain='%s'", hostValue, hostname, domain)
+		p.logger.With("action", "domain.match").Debug("from FQDN '%s': hostname='%s', domain='%s'", candidate, hostname, domain)
 
 		if domain == "" {
-			p.logger.With("action", "domain.skip", "container", containerName).Error("no domain extracted from FQDN '%s', skipping container '%s'", hostValue, containerName)
+			p.logger.With("action", "domain.skip", "container", containerName).Error("no domain extracted from FQDN '%s', skipping container '%s'", candidate, containerName)
 			continue
 		}
 
-		domainConfigKey, subdomain := p.matchDomain(hostValue)
+		domainConfigKey, subdomain := p.matchDomain(candidate)
 		if domainConfigKey == "" {
-			p.logger.With("action", "domain.skip", "container", containerName).Error("no domain config for FQDN '%s', skipping container '%s'", hostValue, containerName)
+			p.logger.With("action", "domain.skip", "container", containerName).Error("no domain config for FQDN '%s', skipping container '%s'", candidate, containerName)
 			continue
 		}
 
@@ -1668,6 +1686,10 @@ func (p *DockerProvider) extractDNSEntriesFromContainer(container dcontainer.Ins
 		}
 
 		domain = domainCfg.Name
+		if pinnedDomain != "" && !strings.EqualFold(domain, pinnedDomain) {
+			p.logger.With("action", "domain.skip", "container", containerName).Error("pinned domain '%s' shadowed by domain config '%s' for '%s', skipping container '%s'", pinnedDomain, domain, candidate, containerName)
+			continue
+		}
 		if subdomain != "" && subdomain != "@" {
 			hostname = subdomain
 		}
