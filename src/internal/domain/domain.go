@@ -21,10 +21,11 @@ type RouterState struct {
 	Rule                 string
 	EntryPoints          []string
 	Service              string
-	SourceType           string // "container", "router", "file", "remote" ...
-	RecordType           string // DNS record type (A, AAAA, CNAME) - from input provider
-	ForceServiceAsTarget bool   // Always use Service field as target (for VPN providers)
-	Overwrite            bool   // Allow overwriting conflicting records
+	SourceType           string   // "container", "router", "file", "remote" ...
+	RecordType           string   // DNS record type (A, AAAA, CNAME) - from input provider
+	ForceServiceAsTarget bool     // Always use Service field as target (for VPN providers)
+	Overwrite            bool     // Allow overwriting conflicting records
+	Outputs              []string // Per-record output profile override (empty = domain outputs)
 }
 
 func getDomainLogger(domain string, domainConfig map[string]string) *log.ScopedLogger {
@@ -35,6 +36,52 @@ func getDomainLogger(domain string, domainConfig map[string]string) *log.ScopedL
 
 	logPrefix := fmt.Sprintf("[domain/%s]", domain)
 	return log.NewScopedLogger(logPrefix, logLevel)
+}
+
+// profileChecker is implemented by output managers that can report whether
+// an output profile exists. Used to validate per-record output overrides.
+type profileChecker interface {
+	HasProfile(name string) bool
+}
+
+// resolveOutputsForWrite prefers a per-record override when set. Unknown
+// profiles fail closed: writes are skipped with an error.
+func resolveOutputsForWrite(dlog *log.ScopedLogger, override, fallback []string, w OutputWriter) ([]string, error) {
+	if len(override) == 0 {
+		return fallback, nil
+	}
+	if c, ok := w.(profileChecker); ok {
+		for _, o := range override {
+			if !c.HasProfile(o) {
+				return nil, fmt.Errorf("unknown output profile '%s'", o)
+			}
+		}
+	}
+	dlog.With("action", "output.route").Debug("per-record output override: %v (domain default: %v)", override, fallback)
+	return override, nil
+}
+
+// resolveOutputsForRemove prefers a per-record override when set. Unknown
+// profiles fall back to the domain outputs so records can never get stranded.
+func resolveOutputsForRemove(dlog *log.ScopedLogger, override, fallback []string, w OutputWriter) []string {
+	if len(override) == 0 {
+		return fallback
+	}
+	if c, ok := w.(profileChecker); ok {
+		var known []string
+		for _, o := range override {
+			if c.HasProfile(o) {
+				known = append(known, o)
+			} else {
+				dlog.With("action", "output.route").Warn("unknown output profile '%s', using domain outputs for removal", o)
+			}
+		}
+		if len(known) > 0 {
+			return known
+		}
+		return fallback
+	}
+	return override
 }
 
 func EnsureDNSForRouterState(domain, fqdn string, state RouterState) error {
@@ -165,7 +212,12 @@ func EnsureDNSForRouterStateWithProvider(domain, fqdn string, state RouterState,
 	}
 
 	proxiedFlag := domainConfig.Record.Proxied
-	outputErr := outputWriter.WriteRecordToOutputs(domainConfig.GetOutputs(), domain, hostname, target, recordType, ttl, state.SourceType, proxiedFlag, state.Overwrite)
+	outputs, err := resolveOutputsForWrite(dlog, state.Outputs, domainConfig.GetOutputs(), outputWriter)
+	if err != nil {
+		dlog.With("action", "record.reject").Error("per-record output override rejected: %v", err)
+		return err
+	}
+	outputErr := outputWriter.WriteRecordToOutputs(outputs, domain, hostname, target, recordType, ttl, state.SourceType, proxiedFlag, state.Overwrite)
 	if outputErr != nil {
 		dlog.With("action", "output.write").Error("to output system: %v", outputErr)
 		return outputErr
@@ -258,7 +310,8 @@ func EnsureDNSRemoveForRouterStateWithProvider(domain, fqdn string, state Router
 		return fmt.Errorf("output writer not provided")
 	}
 
-	outputErr := outputWriter.RemoveRecordFromOutputs(domainConfig.GetOutputs(), domain, hostname, recordType, state.SourceType)
+	outputs := resolveOutputsForRemove(domainLogger, state.Outputs, domainConfig.GetOutputs(), outputWriter)
+	outputErr := outputWriter.RemoveRecordFromOutputs(outputs, domain, hostname, recordType, state.SourceType)
 	if outputErr != nil {
 		domainLogger.With("action", "output.remove").Error("from output system: %v", outputErr)
 		return outputErr

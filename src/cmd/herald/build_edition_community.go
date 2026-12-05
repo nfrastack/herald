@@ -77,6 +77,8 @@ func setupVerify(cfg *config.ConfigFile) {
 	}
 }
 
+func setupOutputRouting() {}
+
 func setupScopeEnforcement(cfg *config.ConfigFile) {
 	if cfg == nil {
 		return

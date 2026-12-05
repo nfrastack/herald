@@ -15,6 +15,7 @@ import (
 	"github.com/nfrastack/herald/internal/license"
 	auditsupport "github.com/nfrastack/herald/supported/audit"
 	revlicense "github.com/nfrastack/herald/supported/license"
+	outputroutesupport "github.com/nfrastack/herald/supported/outputroute"
 	scopesupport "github.com/nfrastack/herald/supported/scope"
 	verifysupport "github.com/nfrastack/herald/supported/verify"
 )
@@ -108,6 +109,10 @@ func setupLicenseWatch(cfg *config.ConfigFile) {
 
 func setupScopeEnforcement(cfg *config.ConfigFile) {
 	scopesupport.Setup(cfg)
+}
+
+func setupOutputRouting() {
+	outputroutesupport.Install()
 }
 
 func setupAuditLog(cfg *config.ConfigFile) {

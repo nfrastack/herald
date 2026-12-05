@@ -46,6 +46,7 @@ type DNSEntry struct {
 	RecordTypeAMultiple    bool   `json:"record_type_a_multiple"`
 	RecordTypeAAAAMultiple bool   `json:"record_type_aaaa_multiple"`
 	SourceName             string `json:"source_name"`
+	OutputProfile          string `json:"output_profile,omitempty"`
 }
 
 func (d DNSEntry) GetFQDN() string {
@@ -830,6 +831,11 @@ func (p *DockerProvider) reconcileLoop() {
 	}
 }
 
+// OutputProfileHook resolves the supporter-only output_profile label.
+// Unset in Community builds, where the label is ignored. Set by the
+// supporter edition to a func returning the pinned profile ("" = none).
+var OutputProfileHook func(labels map[string]string) string
+
 func qualifyHostname(hostValue, pinnedDomain string) string {
 	if pinnedDomain == "" {
 		return hostValue
@@ -1450,11 +1456,14 @@ func (p *DockerProvider) processDNSEntries(entries []DNSEntry, remove bool) erro
 		p.logger.With("action", "domain.match").Trace("real domain name '%s' for DNS provider (configKey='%s')", realDomain, domainKey)
 
 		routerState := domain.RouterState{
-			SourceType: p.profileName, // Use the unique profile name for change tracking
+			SourceType: p.profileName,
 			Name:       p.profileName,
 			Service:    entry.Target,
 			RecordType: entry.RecordType,
 			Overwrite:  entry.Overwrite,
+		}
+		if entry.OutputProfile != "" {
+			routerState.Outputs = []string{entry.OutputProfile}
 		}
 
 		var fqdnForBatch string
@@ -1765,6 +1774,12 @@ func (p *DockerProvider) extractDNSEntriesFromContainer(container dcontainer.Ins
 		return entries
 	}
 	pinnedDomain := strings.TrimSpace(labels["nfrastack.herald.domain"])
+	outputProfile := ""
+	if OutputProfileHook != nil {
+		outputProfile = OutputProfileHook(labels)
+	} else if v, ok := labels["nfrastack.herald.output_profile"]; ok && strings.TrimSpace(v) != "" {
+		p.logger.With("action", "input.skip", "container", containerName).Verbose("container '%s' has supporter-only 'nfrastack.herald.output_profile' label, ignoring", containerName)
+	}
 	for _, hostValue := range hostValues {
 		p.logger.With("action", "domain.match", "container", containerName).Verbose("label '%s=%s' for hostname/domain extraction on container '%s'", hostSource, hostValue, containerName)
 
@@ -1969,6 +1984,7 @@ func (p *DockerProvider) extractDNSEntriesFromContainer(container dcontainer.Ins
 			RecordTypeAMultiple:    recordTypeAMultiple,
 			RecordTypeAAAAMultiple: recordTypeAAAAMultiple,
 			SourceName:             containerName,
+			OutputProfile:          outputProfile,
 		})
 
 		p.logger.With("action", "record.create").Trace("DNS entry for container '%s': hostname='%s', domain='%s', fqdn='%s.%s', target='%s'",

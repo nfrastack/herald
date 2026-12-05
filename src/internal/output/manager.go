@@ -141,6 +141,13 @@ func (om *OutputManager) RemoveRecordFromOutputs(allowedOutputs []string, domain
 	return nil
 }
 
+func (om *OutputManager) HasProfile(name string) bool {
+	om.mutex.RLock()
+	defer om.mutex.RUnlock()
+	_, exists := om.profiles[name]
+	return exists
+}
+
 func (om *OutputManager) ListProfileNames() []string {
 	om.mutex.RLock()
 	defer om.mutex.RUnlock()
