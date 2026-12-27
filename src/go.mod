@@ -1,6 +1,6 @@
 module github.com/nfrastack/herald
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/cloudflare/cloudflare-go v0.119.0
