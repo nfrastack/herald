@@ -1,18 +1,23 @@
 {
   description = "Herald - Dynamic DNS management for Docker, Traefik, Files, Remote sources, Tailscale, and ZeroTier/ZT-Net networks";
 
+  nixConfig = {
+    extra-substituters = [ "https://nfrastack.cachix.org" ];
+    extra-trusted-public-keys = [ "nfrastack.cachix.org-1:1Hj88sUMULFpRdmJOQ8tk/N/THHL/lvMwluFib4TrXU=" ];
+  };
+
   inputs = { nixpkgs.url = "nixpkgs/nixos-unstable"; };
   outputs = { self, nixpkgs }:
     let
       heraldVersion = "3.1.0b";
 
-      goVersion = "1.27.4";
+      goVersion = "1.27.5";
 
       goMajorMinor = nixpkgs.lib.versions.majorMinor goVersion;
       goAttr = "go_${nixpkgs.lib.replaceStrings ["."] ["_"] goMajorMinor}";
       goBuilder = "buildGo${nixpkgs.lib.replaceStrings ["."] [""] goMajorMinor}Module";
 
-      goOverrideHash = "sha256-c8+4VxrsDAEXdofbhxY9Rqog6XeWcncokaoXZU2aYJk=";
+      goOverrideHash = "sha256-cri6xmlmaxpycG8HA7q/iTbzFhg6/UzcR5rbKlmzR3k=";
 
       supportedSystems = [
         "x86_64-linux"

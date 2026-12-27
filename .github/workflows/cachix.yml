@@ -1,0 +1,37 @@
+name: Cachix
+
+on:
+  push:
+    tags:
+      - "*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cachix-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  push:
+    name: Build and push to nfrastack cache
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            extra-substituters = https://nfrastack.cachix.org
+            extra-trusted-public-keys = nfrastack.cachix.org-1:1Hj88sUMULFpRdmJOQ8tk/N/THHL/lvMwluFib4TrXU=
+
+      - name: Authenticate with Cachix
+        uses: cachix/cachix-action@v15
+        with:
+          name: nfrastack
+          authToken: '${{ secrets.CACHIX_AUTH_TOKEN }}'
+
+      - name: Build and push herald
+        run: nix build .#herald --print-build-logs
