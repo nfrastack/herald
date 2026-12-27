@@ -91,7 +91,7 @@ check-release:
 	fi
 
 container-build:
-	docker build --build-arg HERALD_VERSION=$(VERSION) -t nfrastack/$(BINARY_NAME):$(VERSION) -f container/Containerfile .
+	docker build --build-arg HERALD_VERSION=$(VERSION) --build-context src=. -t nfrastack/$(BINARY_NAME):$(VERSION) -f container/Containerfile container
 	docker tag nfrastack/$(BINARY_NAME):$(VERSION) nfrastack/$(BINARY_NAME):latest
 
 version:

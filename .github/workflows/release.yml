@@ -113,6 +113,7 @@ jobs:
     needs: [build]
     uses: ./.github/workflows/container-build.yml
     with:
-      base_image: docker.io/nfrastack/base:alpine_3.24
+      base_image: docker.io/nfrastack/base:alpine_3.25
       platforms: linux/amd64,linux/arm64
+      harden: "true"
     secrets: inherit

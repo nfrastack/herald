@@ -1,0 +1,639 @@
+# SPDX-FileCopyrightText: © 2026 Nfrastack <code@nfrastack.com>
+#
+# SPDX-License-Identifier: MIT
+
+[func.herald_bootstrap_filesystem]
+[func.herald_bootstrap_filesystem.body.config]
+op = create_folder
+path = ${CONFIG_PATH}
+owner = ${HERALD_USER}:${HERALD_GROUP}
+mode = 750
+on-fail = exit
+
+[func.herald_bootstrap_filesystem.body.state]
+op = create_folder
+path = ${STATE_PATH}
+owner = ${HERALD_USER}:${HERALD_GROUP}
+mode = 750
+on-fail = exit
+
+[func.herald_bootstrap_filesystem.body.logdir]
+[if:${LOG_TYPE,,}=file]
+[if:${LOG_TYPE,,}=both]
+op = create_folder
+path = ${LOG_PATH}
+owner = ${HERALD_USER}:${HERALD_GROUP}
+mode = 750
+on-fail = warn
+
+[func.herald_bootstrap_filesystem.body.logrotate]
+[if:${LOG_TYPE,,}=file]
+[if:${LOG_TYPE,,}=both]
+op = exec
+command = nfx log rotate --register --name herald --path ${LOG_PATH%/}/${LOG_FILE} --user ${HERALD_USER} --group ${HERALD_GROUP}
+timeout = 30s
+on-fail = warn
+
+[func.herald_generate_config]
+[func.herald_generate_config.body.touch]
+op = touch
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+as = ${HERALD_USER}
+owner = ${HERALD_USER}:${HERALD_GROUP}
+on-fail = warn
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[func.herald_generate_config.body.general]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = general.log_level
+value = ${LOG_LEVEL}
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[if:LOG_TIMESTAMPS=?*]
+[func.herald_generate_config.body.log-timestamps]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = general.log_timestamps
+value = ${LOG_TIMESTAMPS,,}
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[if:DRY_RUN=?*]
+[func.herald_generate_config.body.dry-run]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = general.dry_run
+value = ${DRY_RUN,,}
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[if:DOCKER_API_URL=?*]
+[func.herald_generate_config.body.docker]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = inputs.docker
+value = {"type": "docker"}
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[if:DOCKER_API_URL=?*]
+[func.herald_generate_config.body.docker-url]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = inputs.docker.api_url
+value = ${DOCKER_API_URL}
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[if:DOCKER_API_URL=?*]
+[if:DOCKER_API_AUTH_USER=?*]
+[func.herald_generate_config.body.docker-auth-user]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = inputs.docker.api_auth_user
+value = ${DOCKER_API_AUTH_USER}
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[if:DOCKER_API_URL=?*]
+[if:DOCKER_API_AUTH_PASS=?*]
+[func.herald_generate_config.body.docker-auth-pass]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = inputs.docker.api_auth_pass
+value = ${DOCKER_API_AUTH_PASS}
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[if:DOCKER_API_URL=?*]
+[if:DOCKER_INTERVAL=?*]
+[func.herald_generate_config.body.docker-interval]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = inputs.docker.interval
+value = ${DOCKER_INTERVAL}s
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[if:DOCKER_API_URL=?*]
+[if:DOCKER_PROCESS_EXISTING=?*]
+[func.herald_generate_config.body.docker-process-existing]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = inputs.docker.process_existing
+value = ${DOCKER_PROCESS_EXISTING,,}
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[if:DOCKER_API_URL=?*]
+[if:DOCKER_EXPOSE_CONTAINERS=?*]
+[func.herald_generate_config.body.docker-expose]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = inputs.docker.expose_containers
+value = ${DOCKER_EXPOSE_CONTAINERS,,}
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[if:DOCKER_API_URL=?*]
+[if:DOCKER_SWARM_MODE=?*]
+[func.herald_generate_config.body.docker-swarm]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = inputs.docker.swarm_mode
+value = ${DOCKER_SWARM_MODE,,}
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[if:DOCKER_API_URL=?*]
+[if:DOCKER_RECORD_REMOVE_ON_STOP=?*]
+[func.herald_generate_config.body.docker-rec-remove]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = inputs.docker.record_remove_on_stop
+value = ${DOCKER_RECORD_REMOVE_ON_STOP,,}
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[if:DOCKER_API_URL=?*]
+[if:DOCKER_LOG_LEVEL=?*]
+[func.herald_generate_config.body.docker-log-level]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = inputs.docker.log_level
+value = ${DOCKER_LOG_LEVEL}
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[if:DOCKER_API_URL=?*]
+[if:DOCKER_TLS_VERIFY=?*]
+[func.herald_generate_config.body.docker-tls-verify]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = inputs.docker.tls.verify
+value = ${DOCKER_TLS_VERIFY,,}
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[if:DOCKER_API_URL=?*]
+[if:DOCKER_TLS_CA_FILE=?*]
+[func.herald_generate_config.body.docker-tls-ca]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = inputs.docker.tls.ca
+value = ${DOCKER_TLS_CA_FILE}
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[if:DOCKER_API_URL=?*]
+[if:DOCKER_TLS_CERT_FILE=?*]
+[func.herald_generate_config.body.docker-tls-cert]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = inputs.docker.tls.cert
+value = ${DOCKER_TLS_CERT_FILE}
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[if:DOCKER_API_URL=?*]
+[if:DOCKER_TLS_KEY_FILE=?*]
+[func.herald_generate_config.body.docker-tls-key]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = inputs.docker.tls.key
+value = ${DOCKER_TLS_KEY_FILE}
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[if:TRAEFIK_API_URL=?*]
+[func.herald_generate_config.body.traefik]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = inputs.traefik
+value = {"type": "traefik"}
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[if:TRAEFIK_API_URL=?*]
+[func.herald_generate_config.body.traefik-url]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = inputs.traefik.api_url
+value = ${TRAEFIK_API_URL}
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[if:TRAEFIK_API_URL=?*]
+[if:TRAEFIK_API_AUTH_USER=?*]
+[func.herald_generate_config.body.traefik-auth-user]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = inputs.traefik.api_auth_user
+value = ${TRAEFIK_API_AUTH_USER}
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[if:TRAEFIK_API_URL=?*]
+[if:TRAEFIK_API_AUTH_PASS=?*]
+[func.herald_generate_config.body.traefik-auth-pass]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = inputs.traefik.api_auth_pass
+value = ${TRAEFIK_API_AUTH_PASS}
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[if:TRAEFIK_API_URL=?*]
+[if:TRAEFIK_INTERVAL=?*]
+[func.herald_generate_config.body.traefik-interval]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = inputs.traefik.interval
+value = ${TRAEFIK_INTERVAL}s
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[if:TRAEFIK_API_URL=?*]
+[if:TRAEFIK_PROCESS_EXISTING=?*]
+[func.herald_generate_config.body.traefik-process-existing]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = inputs.traefik.process_existing
+value = ${TRAEFIK_PROCESS_EXISTING,,}
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[if:TRAEFIK_API_URL=?*]
+[if:TRAEFIK_RECORD_REMOVE_ON_STOP=?*]
+[func.herald_generate_config.body.traefik-rec-remove]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = inputs.traefik.record_remove_on_stop
+value = ${TRAEFIK_RECORD_REMOVE_ON_STOP,,}
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[if:TRAEFIK_API_URL=?*]
+[if:TRAEFIK_LOG_LEVEL=?*]
+[func.herald_generate_config.body.traefik-log-level]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = inputs.traefik.log_level
+value = ${TRAEFIK_LOG_LEVEL}
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[if:TRAEFIK_API_URL=?*]
+[if:TRAEFIK_TLS_VERIFY=?*]
+[func.herald_generate_config.body.traefik-tls-verify]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = inputs.traefik.tls.verify
+value = ${TRAEFIK_TLS_VERIFY,,}
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[if:TRAEFIK_API_URL=?*]
+[if:TRAEFIK_TLS_CA_FILE=?*]
+[func.herald_generate_config.body.traefik-tls-ca]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = inputs.traefik.tls.ca
+value = ${TRAEFIK_TLS_CA_FILE}
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[if:TRAEFIK_API_URL=?*]
+[if:TRAEFIK_TLS_CERT_FILE=?*]
+[func.herald_generate_config.body.traefik-tls-cert]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = inputs.traefik.tls.cert
+value = ${TRAEFIK_TLS_CERT_FILE}
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[if:TRAEFIK_API_URL=?*]
+[if:TRAEFIK_TLS_KEY_FILE=?*]
+[func.herald_generate_config.body.traefik-tls-key]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = inputs.traefik.tls.key
+value = ${TRAEFIK_TLS_KEY_FILE}
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[if:CADDY_API_URL=?*]
+[func.herald_generate_config.body.caddy]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = inputs.caddy
+value = {"type": "caddy"}
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[if:CADDY_API_URL=?*]
+[func.herald_generate_config.body.caddy-url]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = inputs.caddy.api_url
+value = ${CADDY_API_URL}
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[if:CADDY_API_URL=?*]
+[if:CADDY_API_AUTH_USER=?*]
+[func.herald_generate_config.body.caddy-auth-user]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = inputs.caddy.api_auth_user
+value = ${CADDY_API_AUTH_USER}
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[if:CADDY_API_URL=?*]
+[if:CADDY_API_AUTH_PASS=?*]
+[func.herald_generate_config.body.caddy-auth-pass]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = inputs.caddy.api_auth_pass
+value = ${CADDY_API_AUTH_PASS}
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[if:CADDY_API_URL=?*]
+[if:CADDY_INTERVAL=?*]
+[func.herald_generate_config.body.caddy-interval]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = inputs.caddy.interval
+value = ${CADDY_INTERVAL}s
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[if:CADDY_API_URL=?*]
+[if:CADDY_PROCESS_EXISTING=?*]
+[func.herald_generate_config.body.caddy-process-existing]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = inputs.caddy.process_existing
+value = ${CADDY_PROCESS_EXISTING,,}
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[if:CADDY_API_URL=?*]
+[if:CADDY_RECORD_REMOVE_ON_STOP=?*]
+[func.herald_generate_config.body.caddy-rec-remove]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = inputs.caddy.record_remove_on_stop
+value = ${CADDY_RECORD_REMOVE_ON_STOP,,}
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[if:CADDY_API_URL=?*]
+[if:CADDY_LOG_LEVEL=?*]
+[func.herald_generate_config.body.caddy-log-level]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = inputs.caddy.log_level
+value = ${CADDY_LOG_LEVEL}
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[if:CADDY_API_URL=?*]
+[if:CADDY_TLS_VERIFY=?*]
+[func.herald_generate_config.body.caddy-tls-verify]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = inputs.caddy.tls.verify
+value = ${CADDY_TLS_VERIFY,,}
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[if:CADDY_API_URL=?*]
+[if:CADDY_TLS_CA_FILE=?*]
+[func.herald_generate_config.body.caddy-tls-ca]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = inputs.caddy.tls.ca
+value = ${CADDY_TLS_CA_FILE}
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[if:CADDY_API_URL=?*]
+[if:CADDY_TLS_CERT_FILE=?*]
+[func.herald_generate_config.body.caddy-tls-cert]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = inputs.caddy.tls.cert
+value = ${CADDY_TLS_CERT_FILE}
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[if:CADDY_API_URL=?*]
+[if:CADDY_TLS_KEY_FILE=?*]
+[func.herald_generate_config.body.caddy-tls-key]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = inputs.caddy.tls.key
+value = ${CADDY_TLS_KEY_FILE}
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[func.herald_generate_config.body.cloudflare-email-resolve]
+op = env
+set = CLOUDFLARE_API_EMAIL=${CLOUDFLARE_API_EMAIL:-${CLOUDFLARE_EMAIL:-}}
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[func.herald_generate_config.body.cloudflare-any-token]
+op = env
+set = CLOUDFLARE_ANY=${CLOUDFLARE_API_TOKEN:+1}
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[func.herald_generate_config.body.cloudflare-any-email]
+op = env
+set = CLOUDFLARE_ANY=${CLOUDFLARE_ANY}${CLOUDFLARE_API_EMAIL:+1}
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[func.herald_generate_config.body.cloudflare-any-key]
+op = env
+set = CLOUDFLARE_ANY=${CLOUDFLARE_ANY}${CLOUDFLARE_API_KEY:+1}
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[if:CLOUDFLARE_API_EMAIL=?*]
+[if:CLOUDFLARE_API_KEY=]
+[func.herald_generate_config.body.cloudflare-need-key]
+op = require
+var = CLOUDFLARE_API_KEY
+message = Both CLOUDFLARE_API_EMAIL and CLOUDFLARE_API_KEY must be set together for global API key authentication.
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[if:CLOUDFLARE_API_EMAIL=]
+[if:CLOUDFLARE_API_KEY=?*]
+[func.herald_generate_config.body.cloudflare-need-email]
+op = require
+var = CLOUDFLARE_API_EMAIL
+message = Both CLOUDFLARE_API_EMAIL and CLOUDFLARE_API_KEY must be set together for global API key authentication.
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[if:CLOUDFLARE_ANY=?*]
+[func.herald_generate_config.body.cloudflare]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = outputs.cloudflare
+value = {"type": "dns", "provider": "cloudflare"}
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[if:CLOUDFLARE_API_TOKEN=?*]
+[func.herald_generate_config.body.cloudflare-token]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = outputs.cloudflare.api_token
+value = ${CLOUDFLARE_API_TOKEN}
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[if:CLOUDFLARE_API_EMAIL=?*]
+[func.herald_generate_config.body.cloudflare-email]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = outputs.cloudflare.api_email
+value = ${CLOUDFLARE_API_EMAIL}
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[if:CLOUDFLARE_API_KEY=?*]
+[func.herald_generate_config.body.cloudflare-key]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = outputs.cloudflare.api_key
+value = ${CLOUDFLARE_API_KEY}
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[if:DOMAIN_01_NAME=]
+[if:DOMAIN_NAME=?*]
+[func.herald_generate_config.body.domain-legacy]
+op = env
+set = DOMAIN_01_NAME=${DOMAIN_NAME}
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[func.herald_generate_config.body.domain-required]
+op = require
+var = DOMAIN_01_NAME
+message = Need to set DOMAIN_01_NAME variable to configure domains
+
+[if:${HERALD_SETUP_TYPE,,}=auto]
+[func.herald_generate_config.body.domain-loop]
+op = loop
+from = env-prefix:DOMAIN_
+key = NAME
+pad = 2
+item = DOMAIN
+
+[func.herald_generate_config.body.domain-loop.body.base]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = domains.domain_${ITEM}.name
+value = ${ITEM.NAME}
+
+[func.herald_generate_config.body.domain-loop.body.warn-input-typo]
+[if:ITEM.INPUT=?*]
+op = message
+level = warn
+message = DOMAIN_${ITEM}_INPUT detected - did you mean DOMAIN_${ITEM}_INPUTS?
+
+[func.herald_generate_config.body.domain-loop.body.warn-output-typo]
+[if:ITEM.OUTPUT=?*]
+op = message
+level = warn
+message = DOMAIN_${ITEM}_OUTPUT detected - did you mean DOMAIN_${ITEM}_OUTPUTS?
+
+[func.herald_generate_config.body.domain-loop.body.record-type-resolve]
+op = env
+set = DOMAIN_RECORD_TYPE=${ITEM.RECORD_TYPE:-CNAME}
+
+[func.herald_generate_config.body.domain-loop.body.target-a]
+[if:DOMAIN_RECORD_TYPE=A]
+op = sanity_var
+var = ITEM.RECORD_TARGET
+message = domain record target entered for your record type A record type
+
+[func.herald_generate_config.body.domain-loop.body.target-aaaa]
+[if:DOMAIN_RECORD_TYPE=AAAA]
+op = sanity_var
+var = ITEM.RECORD_TARGET
+message = domain record target entered for your record type AAAA record type
+
+[func.herald_generate_config.body.domain-loop.body.target-cname]
+[if:DOMAIN_RECORD_TYPE=CNAME]
+op = sanity_var
+var = ITEM.RECORD_TARGET
+message = domain record target entered for your record type CNAME record type
+
+[func.herald_generate_config.body.domain-loop.body.multiple-reset]
+op = env
+set = RECORD_MULTIPLE_CONFLICT=
+set = RECORD_MULTIPLE_ALLOWED=
+
+[func.herald_generate_config.body.domain-loop.body.multiple-flag]
+[if:DOMAIN_RECORD_TYPE=CNAME]
+[if:ITEM.RECORD_ALLOW_MULTIPLE=true]
+op = env
+set = RECORD_MULTIPLE_CONFLICT=1
+
+[func.herald_generate_config.body.domain-loop.body.multiple-check]
+[if:RECORD_MULTIPLE_CONFLICT=?*]
+op = require
+var = RECORD_MULTIPLE_ALLOWED
+message = Can't set DOMAIN_${ITEM}_RECORD_ALLOW_MULTIPLE=TRUE with DOMAIN_${ITEM}_RECORD_TYPE=CNAME
+
+[func.herald_generate_config.body.domain-loop.body.provider]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = domains.domain_${ITEM}.profiles.outputs
+value = [${ITEM.PROVIDER:-cloudflare}]
+
+[func.herald_generate_config.body.domain-loop.body.outputs-custom]
+[if:ITEM.OUTPUTS=?*]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = domains.domain_${ITEM}.profiles.outputs
+value = [${ITEM.OUTPUTS:jsonlist}]
+
+[func.herald_generate_config.body.domain-loop.body.ilist0]
+op = env
+set = ILIST=
+
+[func.herald_generate_config.body.domain-loop.body.ilist1]
+[if:DOCKER_API_URL=?*]
+op = env
+set = ILIST=${ILIST:+${ILIST},}docker
+
+[func.herald_generate_config.body.domain-loop.body.ilist2]
+[if:TRAEFIK_API_URL=?*]
+op = env
+set = ILIST=${ILIST:+${ILIST},}traefik
+
+[func.herald_generate_config.body.domain-loop.body.ilist3]
+[if:CADDY_API_URL=?*]
+op = env
+set = ILIST=${ILIST:+${ILIST},}caddy
+
+[func.herald_generate_config.body.domain-loop.body.inputs-default]
+[if:ITEM.INPUTS=]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = domains.domain_${ITEM}.profiles.inputs
+value = [${ILIST:jsonlist}]
+
+[func.herald_generate_config.body.domain-loop.body.inputs-custom]
+[if:ITEM.INPUTS=?*]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = domains.domain_${ITEM}.profiles.inputs
+value = [${ITEM.INPUTS:jsonlist}]
+
+[func.herald_generate_config.body.domain-loop.body.record-type]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = domains.domain_${ITEM}.record.type
+value = ${ITEM.RECORD_TYPE:-CNAME}
+
+[func.herald_generate_config.body.domain-loop.body.record-ttl]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = domains.domain_${ITEM}.record.ttl
+value = ${ITEM.RECORD_TTL:-300}
+
+[func.herald_generate_config.body.domain-loop.body.record-target]
+[if:ITEM.RECORD_TARGET=?*]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = domains.domain_${ITEM}.record.target
+value = ${ITEM.RECORD_TARGET}
+
+[func.herald_generate_config.body.domain-loop.body.record-update]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = domains.domain_${ITEM}.record.update_existing
+value = ${ITEM.RECORD_UPDATE_EXISTING:-false}
+
+[func.herald_generate_config.body.domain-loop.body.record-multiple]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = domains.domain_${ITEM}.record.allow_multiple
+value = ${ITEM.RECORD_ALLOW_MULTIPLE:-false}
+
+[func.herald_generate_config.body.domain-loop.body.record-proxied]
+[if:ITEM.RECORD_PROXIED=?*]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = domains.domain_${ITEM}.record.proxied
+value = ${ITEM.RECORD_PROXIED,,}
+
+[func.herald_generate_config.body.domain-loop.body.zone-id]
+[if:ITEM.ZONE_ID=?*]
+op = yaml
+file = ${CONFIG_PATH%/}/${CONFIG_FILE}
+path = domains.domain_${ITEM}.zone_id
+value = ${ITEM.ZONE_ID}

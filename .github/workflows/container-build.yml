@@ -16,6 +16,14 @@ on:
         required: false
         type: string
         default: container/Containerfile
+      harden:
+        required: false
+        type: string
+        default: "false"
+      harden_level:
+        required: false
+        type: string
+        default: "default"
 
 jobs:
   license-lint:
@@ -44,10 +52,13 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       container_tags: ${{ steps.prep.outputs.container_tags }}
+      container_tags_hardened: ${{ steps.prep.outputs.container_tags_hardened }}
       build_args: ${{ steps.prep.outputs.build_args }}
       skip: ${{ steps.prep.outputs.skip }}
       build_amd64: ${{ steps.arch.outputs.build_amd64 }}
       build_arm64: ${{ steps.arch.outputs.build_arm64 }}
+      harden_mode: ${{ steps.prep.outputs.harden_mode }}
+      staging_prefix: ${{ steps.prep.outputs.staging_prefix }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -74,6 +85,7 @@ jobs:
         env:
           INPUT_BASE_IMAGE: ${{ inputs.base_image }}
           INPUT_BUILD_ARGS: ${{ inputs.build_args }}
+          INPUT_HARDEN: ${{ inputs.harden }}
         run: |
           # Detect branch and tag
           branch_name=""
@@ -92,6 +104,7 @@ jobs:
                 echo "main is not a release tag skipping build" >&2
                 echo "skip=true" >> $GITHUB_OUTPUT
                 echo "container_tags=" >> $GITHUB_OUTPUT
+                echo "container_tags_hardened=" >> $GITHUB_OUTPUT
                 echo "build_args=" >> $GITHUB_OUTPUT
                 exit 0
               fi
@@ -182,12 +195,26 @@ jobs:
           build_args="${build_args}${build_args:+$'\n'}HERALD_VERSION=${build_version}"
           build_args="${build_args}${build_args:+$'\n'}HERALD_COMMIT=${short_sha}"
           build_args="${build_args}${build_args:+$'\n'}CHANNEL=${build_channel}"
+          build_args="${build_args}${build_args:+$'\n'}GIT_SHA=${GITHUB_SHA}"
           if [ -n "${INPUT_BUILD_ARGS}" ]; then
             build_args="${build_args}${build_args:+$'\n'}${INPUT_BUILD_ARGS}"
           fi
           echo "build_args<<BUILDARGS_EOF" >> $GITHUB_OUTPUT
           echo "$build_args" >> $GITHUB_OUTPUT
           echo "BUILDARGS_EOF" >> $GITHUB_OUTPUT
+
+          HARDEN_MODE="$(echo "${INPUT_HARDEN:-false}" | tr '[:upper:]' '[:lower:]')"
+          case "${HARDEN_MODE}" in true|both) ;; *) HARDEN_MODE="off" ;; esac
+          echo "harden_mode=${HARDEN_MODE}" >> $GITHUB_OUTPUT
+
+          container_tags_hardened=""
+          if [ "${HARDEN_MODE}" = "both" ]; then
+            container_tags_hardened="$(echo "${final_tags}" | tr ',' '\n' | sed 's/$/-hardened/' | paste -sd, -)"
+          fi
+          echo "container_tags_hardened=${container_tags_hardened}" >> $GITHUB_OUTPUT
+
+          staging_prefix="staging-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT:-1}"
+          echo "staging_prefix=${staging_prefix}" >> $GITHUB_OUTPUT
 
           echo "skip=false" >> $GITHUB_OUTPUT
 
@@ -197,6 +224,7 @@ jobs:
     needs: prepare
     outputs:
       digest: ${{ steps.build.outputs.digest }}
+      hardened: ${{ steps.harden.outcome }}
     if: needs.prepare.outputs.skip != 'true' && needs.prepare.outputs.build_amd64 == 'true' && github.event_name != 'pull_request'
     env:
       build_file: ${{ inputs.build_file }}
@@ -243,12 +271,43 @@ jobs:
         id: build
         uses: docker/build-push-action@v7
         with:
-          context: .
+          context: container
+          build-contexts: src=.
           file: ./${{ env.build_file }}
           platforms: linux/amd64
           provenance: false
           outputs: type=image,name=ghcr.io/${{ github.repository }},push-by-digest=true,name-canonical=true,push=true
           build-args: ${{ needs.prepare.outputs.build_args }}
+
+      - name: Write harden Containerfile
+        if: needs.prepare.outputs.harden_mode != 'off' && needs.prepare.outputs.harden_mode != ''
+        env:
+          INPUT_HARDEN_LEVEL: ${{ inputs.harden_level }}
+        run: |
+          case "${INPUT_HARDEN_LEVEL:-default}" in
+            ultra) HARDEN_RUN="CONTAINER_HARDEN_LOCK_BUSYBOX=true nfx container harden --rm bin/bash,bin/sh,bin/ash" ;;
+            minimal) HARDEN_RUN="nfx container harden --keep-shells" ;;
+            *) HARDEN_RUN="nfx container harden" ;;
+          esac
+          cat > Containerfile.harden <<EOF
+          ARG STAGING_IMAGE
+          FROM \${STAGING_IMAGE}
+          RUN ${HARDEN_RUN}
+          EOF
+
+      - name: Harden image (amd64)
+        id: harden
+        if: needs.prepare.outputs.harden_mode != 'off' && needs.prepare.outputs.harden_mode != ''
+        continue-on-error: true
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ./Containerfile.harden
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          tags: ghcr.io/${{ github.repository }}:${{ needs.prepare.outputs.staging_prefix }}-hardened-amd64
+          build-args: STAGING_IMAGE=ghcr.io/${{ github.repository }}@${{ steps.build.outputs.digest }}
 
   build-arm64:
     name: Build arm64
@@ -256,6 +315,7 @@ jobs:
     needs: prepare
     outputs:
       digest: ${{ steps.build.outputs.digest }}
+      hardened: ${{ steps.harden.outcome }}
     if: needs.prepare.outputs.skip != 'true' && needs.prepare.outputs.build_arm64 == 'true' && github.event_name != 'pull_request'
     env:
       build_file: ${{ inputs.build_file }}
@@ -302,17 +362,104 @@ jobs:
         id: build
         uses: docker/build-push-action@v7
         with:
-          context: .
+          context: container
+          build-contexts: src=.
           file: ./${{ env.build_file }}
           platforms: linux/arm64
           provenance: false
           outputs: type=image,name=ghcr.io/${{ github.repository }},push-by-digest=true,name-canonical=true,push=true
           build-args: ${{ needs.prepare.outputs.build_args }}
 
+      - name: Write harden Containerfile
+        if: needs.prepare.outputs.harden_mode != 'off' && needs.prepare.outputs.harden_mode != ''
+        env:
+          INPUT_HARDEN_LEVEL: ${{ inputs.harden_level }}
+        run: |
+          case "${INPUT_HARDEN_LEVEL:-default}" in
+            ultra) HARDEN_RUN="CONTAINER_HARDEN_LOCK_BUSYBOX=true nfx container harden --rm bin/bash,bin/sh,bin/ash" ;;
+            minimal) HARDEN_RUN="nfx container harden --keep-shells" ;;
+            *) HARDEN_RUN="nfx container harden" ;;
+          esac
+          cat > Containerfile.harden <<EOF
+          ARG STAGING_IMAGE
+          FROM \${STAGING_IMAGE}
+          RUN ${HARDEN_RUN}
+          EOF
+
+      - name: Harden image (arm64)
+        id: harden
+        if: needs.prepare.outputs.harden_mode != 'off' && needs.prepare.outputs.harden_mode != ''
+        continue-on-error: true
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ./Containerfile.harden
+          platforms: linux/arm64
+          push: true
+          provenance: false
+          tags: ghcr.io/${{ github.repository }}:${{ needs.prepare.outputs.staging_prefix }}-hardened-arm64
+          build-args: STAGING_IMAGE=ghcr.io/${{ github.repository }}@${{ steps.build.outputs.digest }}
+
+  squash:
+    name: Squash hardened
+    runs-on: ubuntu-latest
+    needs: [prepare, build-amd64, build-arm64]
+    if: always() && needs.prepare.outputs.skip != 'true' && github.event_name != 'pull_request' && needs.prepare.outputs.harden_mode != 'off' && needs.prepare.outputs.harden_mode != ''
+    env:
+      STAGING_PREFIX: ${{ needs.prepare.outputs.staging_prefix }}
+      BUILD_AMD64: ${{ needs.prepare.outputs.build_amd64 }}
+      BUILD_ARM64: ${{ needs.prepare.outputs.build_arm64 }}
+      HARDENED_AMD64: ${{ needs.build-amd64.outputs.hardened }}
+      HARDENED_ARM64: ${{ needs.build-arm64.outputs.hardened }}
+    steps:
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Fetch squash generator
+        uses: actions/checkout@v7
+        with:
+          repository: nfrastack/gha
+          ref: main
+          path: .gha
+
+      - name: Squash hardened staging images to single layers
+        run: |
+          staging_repo="ghcr.io/${GITHUB_REPOSITORY}"
+          squash_tags=""
+          if [[ "$BUILD_AMD64" == "true" && "$HARDENED_AMD64" == "success" ]]; then
+            squash_tags="${squash_tags} ${staging_repo}:${STAGING_PREFIX}-hardened-amd64:linux/amd64"
+          fi
+          if [[ "$BUILD_ARM64" == "true" && "$HARDENED_ARM64" == "success" ]]; then
+            squash_tags="${squash_tags} ${staging_repo}:${STAGING_PREFIX}-hardened-arm64:linux/arm64"
+          fi
+          squash_tags=$(echo "$squash_tags" | xargs)
+          if [ -z "$squash_tags" ]; then
+            echo "No hardened staging images to squash"
+            exit 0
+          fi
+          rm -rf .squash && mkdir -p .squash
+          for entry in $squash_tags; do
+            platform="${entry##*:}"
+            staging_tag="${entry%:*}"
+            echo "Squashing ${staging_tag} (${platform})"
+            docker pull "${staging_tag}" || exit 1
+            rm -rf .squash/ctx && mkdir -p .squash/ctx
+            python3 .gha/.github/scripts/squash-image.py "${staging_tag}" .squash/ctx || exit 1
+            docker buildx build --platform "${platform}" --push \
+              -f .squash/ctx/Containerfile.squash -t "${staging_tag}" .squash/ctx || exit 1
+          done
+
   manifest:
     name: Create manifests
     runs-on: ubuntu-latest
-    needs: [prepare, build-amd64, build-arm64]
+    needs: [prepare, build-amd64, build-arm64, squash]
     if: always() && needs.prepare.outputs.skip != 'true' && github.event_name != 'pull_request' && (needs.build-amd64.result == 'success' || needs.build-arm64.result == 'success')
     steps:
       - name: Login to DockerHub
@@ -334,30 +481,56 @@ jobs:
       - name: Create and push manifests
         env:
           CONTAINER_TAGS: ${{ needs.prepare.outputs.container_tags }}
+          CONTAINER_TAGS_HARDENED: ${{ needs.prepare.outputs.container_tags_hardened }}
+          HARDEN_MODE: ${{ needs.prepare.outputs.harden_mode }}
+          STAGING_PREFIX: ${{ needs.prepare.outputs.staging_prefix }}
           BUILD_AMD64: ${{ needs.prepare.outputs.build_amd64 }}
           BUILD_ARM64: ${{ needs.prepare.outputs.build_arm64 }}
           AMD64_RESULT: ${{ needs.build-amd64.result }}
           ARM64_RESULT: ${{ needs.build-arm64.result }}
+          HARDENED_AMD64: ${{ needs.build-amd64.outputs.hardened }}
+          HARDENED_ARM64: ${{ needs.build-arm64.outputs.hardened }}
           AMD64_DIGEST: ${{ needs.build-amd64.outputs.digest }}
           ARM64_DIGEST: ${{ needs.build-arm64.outputs.digest }}
         run: |
-          sources=""
           staging_repo="ghcr.io/${GITHUB_REPOSITORY}"
-          if [[ "$BUILD_AMD64" == "true" && "$AMD64_RESULT" == "success" ]]; then
-            if [ -z "${AMD64_DIGEST}" ]; then
-              echo "ERROR amd64 build succeeded but produced no digest"
-              exit 1
+          normal_sources=""
+          hard_sources=""
+          if [[ "$BUILD_AMD64" == "true" ]]; then
+            if [[ "$AMD64_RESULT" == "success" ]]; then
+              if [ -z "${AMD64_DIGEST}" ]; then
+                echo "ERROR amd64 build succeeded but produced no digest"
+                exit 1
+              fi
+              normal_sources="${normal_sources} ${staging_repo}@${AMD64_DIGEST}"
             fi
-            sources="${staging_repo}@${AMD64_DIGEST}"
-          fi
-          if [[ "$BUILD_ARM64" == "true" && "$ARM64_RESULT" == "success" ]]; then
-            if [ -z "${ARM64_DIGEST}" ]; then
-              echo "ERROR arm64 build succeeded but produced no digest"
-              exit 1
+            if [[ "$HARDENED_AMD64" == "success" ]]; then
+              hard_sources="${hard_sources} ${staging_repo}:${STAGING_PREFIX}-hardened-amd64"
             fi
-            sources="${sources} ${staging_repo}@${ARM64_DIGEST}"
           fi
-          sources=$(echo "$sources" | xargs)
+          if [[ "$BUILD_ARM64" == "true" ]]; then
+            if [[ "$ARM64_RESULT" == "success" ]]; then
+              if [ -z "${ARM64_DIGEST}" ]; then
+                echo "ERROR arm64 build succeeded but produced no digest"
+                exit 1
+              fi
+              normal_sources="${normal_sources} ${staging_repo}@${ARM64_DIGEST}"
+            fi
+            if [[ "$HARDENED_ARM64" == "success" ]]; then
+              hard_sources="${hard_sources} ${staging_repo}:${STAGING_PREFIX}-hardened-arm64"
+            fi
+          fi
+          normal_sources=$(echo "$normal_sources" | xargs)
+          hard_sources=$(echo "$hard_sources" | xargs)
+
+          sources="$normal_sources"
+          if [[ "$HARDEN_MODE" == "true" ]]; then
+            if [ -n "$hard_sources" ]; then
+              sources="$hard_sources"
+            else
+              echo "::warning::No successful hardened builds, tagging the standard image"
+            fi
+          fi
 
           if [ -z "$sources" ]; then
             echo "ERROR No successful arch builds to create manifest from"
@@ -371,6 +544,20 @@ jobs:
             echo "Creating manifest for: $tag"
             docker buildx imagetools create -t "$tag" $sources
           done
+
+          if [ -n "${CONTAINER_TAGS_HARDENED:-}" ]; then
+            if [ -n "$hard_sources" ]; then
+              IFS=',' read -ra HTAGS <<< "$CONTAINER_TAGS_HARDENED"
+              for tag in "${HTAGS[@]}"; do
+                tag=$(echo "$tag" | xargs)
+                if [ -z "$tag" ]; then continue; fi
+                echo "Creating hardened manifest for: $tag"
+                docker buildx imagetools create -t "$tag" $hard_sources
+              done
+            else
+              echo "::warning::No successful hardened builds, skipping hardened tags"
+            fi
+          fi
 
   summary:
     name: Summary

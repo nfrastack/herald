@@ -21,19 +21,24 @@ ARG \
     HERALD_VERSION \
     HERALD_COMMIT \
     CHANNEL="auto" \
-    GOLANG_VERSION="1.27.5"
+    GOLANG_VERSION="1.27.5" \
+    GIT_SHA
 
 ENV \
     CONTAINER_ENABLE_SCHEDULING=TRUE \
     PATH="/app:${PATH}" \
     HERALD_USER=herald \
     HERALD_GROUP=herald \
+    HERALD_REPO_URL="https://github.com/nfrastack/herald" \
     IMAGE_NAME="nfrastack/herald" \
     IMAGE_REPO_URL="https://github.com/nfrastack/herald"
 
 VOLUME /state
 WORKDIR /app
-COPY / /usr/src/herald
+
+COPY README.md LICENSE build-rules /usr/src/container/
+COPY --from=src /CHANGELOG.md /usr/src/container/CHANGELOG.md
+COPY --from=src / /usr/src/herald
 
 HEALTHCHECK \
                 --interval=30s \
@@ -43,62 +48,41 @@ HEALTHCHECK \
             CMD /app/herald --version || exit 1
 
 RUN echo "" && \
+    set -a && \
     hver="${HERALD_VERSION}" && \
     if [ "${hver}" = "dev" ]; then hver=""; fi && \
     if [ -z "${hver}" ]; then \
         if [ -n "${HERALD_COMMIT}" ]; then hver="dev-${HERALD_COMMIT}"; \
-        else hver="dev-$(date -u +%Y%m%d-%H%M%S)-h$(find /usr/src/herald/src /usr/src/herald/container -type f | LC_ALL=C sort | xargs sha256sum 2>/dev/null | sha256sum | cut -c1-7)"; fi; \
+        else hver="dev-$(date -u +%Y%m%d-%H%M%S)-h$(find /usr/src/herald/src /usr/src/herald/container -type f | LC_ALL=C sort | xargs cat 2>/dev/null | nfx hash -a sha256 | cut -c1-7)"; fi; \
     fi && \
     HERALD_BUILD_DEPS_ALPINE=" \
                                 make \
-                          " \
-                          && \
-    \
+                          " && \
     HERALD_BUILD_DEPS_DEBIAN=" \
                                 make \
-                          " \
-                          && \
-    \
-    echo "" && \
-    source /container/base/functions/container/build && \
-    \
-    mkdir -p /usr/src/container/ && \
-    cp \
-        /usr/src/herald/{CHANGELOG.md,LICENSE,README.md} \
-                                                /usr/src/container/ \
-                                                && \
-    cp \
-        /usr/src/herald/container/README.md \
-                                                /usr/src/container/container-README.md \
-                                                && \
-    cp \
-        /usr/src/herald/container/LICENSE \
-                                                /usr/src/container/container-LICENSE \
-                                                && \
-    \
-    container_build_log image && \
-    \
-    create_user "${HERALD_USER}" 1000 "${HERALD_GROUP}" 1000 /dev/null && \
-    package update && \
-    package upgrade && \
-    package install \
+                          " && \
+    BUILD_ENV=" \
+                container/CONTAINER_ENABLE_SCHEDULING=TRUE \
+            " && \
+    nfx build log image && \
+    if [ -f /usr/src/container/build-rules ]; then cp /usr/src/container/build-rules /container/build/$(echo "${IMAGE_NAME}" | tr '/' '_')/build-rules; fi && \
+    nfx user add --uid 1000 --gid 1000 --group "${HERALD_GROUP}" --home /dev/null --shell /sbin/nologin "${HERALD_USER}" && \
+    nfx package update && \
+    nfx package upgrade && \
+    nfx package install \
                     HERALD_BUILD_DEPS \
                     && \
-    package build go buildtime && \
-    package build yq && \
-    \
+    nfx package build go ${GOLANG_VERSION} buildtime && \
     cd /usr/src/herald && \
-    \
-    case "$(container_info arch alt)" in \
-        amd64 | arm64) \
+    case "$(uname -m)" in \
+        x86_64 | aarch64) \
             : ; \
         ;; \
         * ) \
-            echo >&2 "Error: unsupported architecture ($(container_info arch alt))" ; \
+            echo >&2 "Error: unsupported architecture ($(uname -m))" ; \
             exit 1 ; \
         ;; \
     esac ; \
-    \
     make build-release HERALD_VERSION="${hver}" CHANNEL="${CHANNEL}" && \
     cp -aR \
                 herald \
@@ -108,14 +92,12 @@ RUN echo "" && \
                 SECURITY.md \
            /app \
            && \
-    \
-    cp -aR \
-                /usr/src/herald/container/rootfs/*  \
-            / && \
-    \
-    container_build_log add "Herald" "${hver}" "${HERALD_REPO_URL}" && \
-    package remove \
+    nfx build log add "Herald" "${hver}" "${HERALD_REPO_URL}" && \
+    nfx file create-folder --owner "${HERALD_USER}:${HERALD_GROUP}" /state && \
+    nfx package remove \
                     HERALD_BUILD_DEPS \
                     && \
-    package cleanup
+    nfx package cleanup && \
+    nfx build sbom snapshot
 
+COPY rootfs /
